@@ -1,0 +1,52 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+!*.env.example
+!tests/.env.live.example
+tests/.env.live
+tests/.live_budget_state.json
+*.pem
+*.key
+secrets/
+
+# Orchestration temp specs
+.orca-specs/
+
+# Logs & Temp
+*.log
+tmp/
+temp/
+.cache/
+
+# Flutter / Dart (future implementation)
+frontend/.dart_tool/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/.packages
+frontend/build/
+frontend/.pub-cache/
+
+# Backend common build/runtime artifacts (future implementation)
+backend/__pycache__/
+backend/.venv/
+backend/venv/
+backend/dist/
+backend/build/
+backend/target/
+backend/node_modules/
+backend/*.db
+backend/*.sqlite*
+
+# Test outputs & coverage
+coverage/
+test-results/
