@@ -1,0 +1,151 @@
+import io
+import json
+import os
+import queue
+import runpy
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+from conftest import BASE, ROOT, TOKEN, headers
+
+from app.platform.paths import xdg
+from app.platform.supervisor import parse_args, read_token
+
+
+def test_resources(paths, monkeypatch):
+    uid = str(uuid4())
+    assert paths.workspace(uid).is_dir()
+    if os.name == "posix":
+        assert paths.workspace(uid).stat().st_mode & 0o777 == 0o700
+    for v in ("..", "/tmp", "C:\\Windows", "../x", uid + "/other", "abc"):
+        with pytest.raises(ValueError):
+            paths.workspace(v)
+    for v in ("..", "/tmp", "C:\\Windows", "../x", "tools/../x"):
+        with pytest.raises(ValueError):
+            paths.resource(v)
+    monkeypatch.setenv("XDG_DATA_HOME", "relative")
+    assert xdg("DATA", ".local/share") == Path.home() / ".local/share/ai-translator"
+
+
+def test_packaged_resources(paths, tmp_path, monkeypatch):
+    root = tmp_path / "frozen"
+    (root / "assets").mkdir(parents=True)
+    catalog = root / "assets" / "languages.json"
+    catalog.write_bytes(paths.resource("languages.json").read_bytes())
+    runpy.run_path(str(ROOT / "backend/packaging/resource_manifest.py"))["build"](root)
+    monkeypatch.setattr(sys, "_MEIPASS", str(root), raising=False)
+    assert paths.resource("languages.json") == catalog
+    catalog.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="hash"):
+        paths.resource("languages.json")
+
+
+def test_token_and_arguments():
+    stream = io.BytesIO(TOKEN.encode() + b"\nremaining")
+    assert read_token(stream) == TOKEN and stream.read() == b"remaining"
+    for v in (
+        b"",
+        b"a" * 64,
+        b"a" * 65 + b"\n",
+        b"0\n",
+        b"A" * 64 + b"\n",
+        b"x" * 64 + b"\n",
+        b"a" * 64 + b"\r\n",
+    ):
+        with pytest.raises(ValueError):
+            read_token(io.BytesIO(v))
+    args = ["--mode", "sidecar", "--host", "0.0.0.0", "--port", "0"]
+    with pytest.raises(ValueError):
+        parse_args(args)
+    with pytest.raises(ValueError):
+        parse_args(["--mode", "remote", "--host", "localhost", "--port", "123", "--token-stdin"])
+
+
+def test_token_timeout():
+    stop = threading.Event()
+
+    class Slow:
+        def readline(self, limit):
+            stop.wait(1)
+            return b""
+
+    try:
+        with pytest.raises(TimeoutError):
+            read_token(Slow(), timeout=0.01)
+    finally:
+        stop.set()
+
+
+@pytest.mark.parametrize("shutdown", ["eof", "http"])
+def test_sidecar(tmp_path, shutdown):
+    env = os.environ.copy()
+    for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
+        env[name] = str(tmp_path)
+    cmd = [
+        sys.executable,
+        "-m",
+        "app.main",
+        "--mode",
+        "sidecar",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "0",
+        "--parent-pid",
+        str(os.getpid()),
+        "--token-stdin",
+    ]
+    p = subprocess.Popen(
+        cmd,
+        env=env,
+        cwd=ROOT / "backend",
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        p.stdin.write(TOKEN.encode() + b"\n")
+        p.stdin.flush()
+        result = queue.Queue()
+        threading.Thread(target=lambda: result.put(p.stdout.readline()), daemon=True).start()
+        line = result.get(timeout=10)
+        ready = json.loads(line)
+        assert line.endswith(b"\n") and b"\r" not in line
+        assert ready == {
+            "event": "ready",
+            "status": "ready",
+            "host": "127.0.0.1",
+            "port": ready["port"],
+            "pid": ready["pid"],
+            "api_version": "v1",
+            "app_version": "1.0.0",
+            "version": "1.0.0",
+        }
+        if os.name != "nt":
+            assert p.pid == ready["pid"]
+        assert 0 < ready["port"] <= 65535 and ready["pid"] > 0
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{ready['port']}" + BASE, trust_env=False
+        ) as c:
+            assert c.get("/health", headers=headers()).status_code == 200
+            assert c.get("/health", headers={**headers(), "Host": "testserver"}).status_code == 403
+            if shutdown == "http":
+                assert c.post("/system/shutdown", headers=headers()).status_code == 202
+            else:
+                p.stdin.close()
+        assert p.wait(timeout=3) == 0
+        assert not p.stdout.read() and TOKEN.encode() not in p.stderr.read()
+        for f in tmp_path.rglob("*.log"):
+            assert TOKEN.encode() not in f.read_bytes()
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        p.stdin.close()
+        p.stdout.close()
+        p.stderr.close()

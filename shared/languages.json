@@ -1,0 +1,1272 @@
+{
+  "version": "1",
+  "items": [
+    {
+      "code": "zh",
+      "name_zh": "中文",
+      "name_en": "Chinese",
+      "keywords": [
+        "中文",
+        "汉语",
+        "普通话",
+        "華語",
+        "Mandarin"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "en",
+      "name_zh": "英语",
+      "name_en": "English",
+      "keywords": [
+        "English",
+        "英文",
+        "American English",
+        "British English"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "ja",
+      "name_zh": "日语",
+      "name_en": "Japanese",
+      "keywords": [
+        "日本語",
+        "日文",
+        "Nihongo"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "de",
+      "name_zh": "德语",
+      "name_en": "German",
+      "keywords": [
+        "Deutsch"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "fr",
+      "name_zh": "法语",
+      "name_en": "French",
+      "keywords": [
+        "français"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "ru",
+      "name_zh": "俄语",
+      "name_en": "Russian",
+      "keywords": [
+        "русский"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "ko",
+      "name_zh": "韩语",
+      "name_en": "Korean",
+      "keywords": [
+        "한국어",
+        "朝鲜语",
+        "韩文"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "es",
+      "name_zh": "西班牙语",
+      "name_en": "Spanish",
+      "keywords": [
+        "español",
+        "castellano"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "it",
+      "name_zh": "意大利语",
+      "name_en": "Italian",
+      "keywords": [
+        "italiano"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "pt",
+      "name_zh": "葡萄牙语",
+      "name_en": "Portuguese",
+      "keywords": [
+        "português",
+        "巴西葡萄牙语"
+      ],
+      "pinned": true
+    },
+    {
+      "code": "af",
+      "name_zh": "南非荷兰语",
+      "name_en": "Afrikaans",
+      "keywords": [
+        "Afrikaans"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "am",
+      "name_zh": "阿姆哈拉语",
+      "name_en": "Amharic",
+      "keywords": [
+        "አማርኛ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ar",
+      "name_zh": "阿拉伯语",
+      "name_en": "Arabic",
+      "keywords": [
+        "العربية"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "as",
+      "name_zh": "阿萨姆语",
+      "name_en": "Assamese",
+      "keywords": [
+        "অসমীয়া"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "az",
+      "name_zh": "阿塞拜疆语",
+      "name_en": "Azerbaijani",
+      "keywords": [
+        "azərbaycan"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "be",
+      "name_zh": "白俄罗斯语",
+      "name_en": "Belarusian",
+      "keywords": [
+        "беларуская"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "bg",
+      "name_zh": "保加利亚语",
+      "name_en": "Bulgarian",
+      "keywords": [
+        "български"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "bn",
+      "name_zh": "孟加拉语",
+      "name_en": "Bangla",
+      "keywords": [
+        "বাংলা"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "bo",
+      "name_zh": "藏语",
+      "name_en": "Tibetan",
+      "keywords": [
+        "བོད་སྐད་"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "br",
+      "name_zh": "布列塔尼语",
+      "name_en": "Breton",
+      "keywords": [
+        "brezhoneg"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "bs",
+      "name_zh": "波斯尼亚语",
+      "name_en": "Bosnian",
+      "keywords": [
+        "bosanski"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ca",
+      "name_zh": "加泰罗尼亚语",
+      "name_en": "Catalan",
+      "keywords": [
+        "català"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "co",
+      "name_zh": "科西嘉语",
+      "name_en": "Corsican",
+      "keywords": [
+        "科西嘉语",
+        "Corsu"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "cs",
+      "name_zh": "捷克语",
+      "name_en": "Czech",
+      "keywords": [
+        "čeština"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "cy",
+      "name_zh": "威尔士语",
+      "name_en": "Welsh",
+      "keywords": [
+        "Cymraeg"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "da",
+      "name_zh": "丹麦语",
+      "name_en": "Danish",
+      "keywords": [
+        "dansk"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "dv",
+      "name_zh": "迪维希语",
+      "name_en": "Divehi",
+      "keywords": [
+        "迪维希语"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "dz",
+      "name_zh": "宗卡语",
+      "name_en": "Dzongkha",
+      "keywords": [
+        "རྫོང་ཁ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "el",
+      "name_zh": "希腊语",
+      "name_en": "Greek",
+      "keywords": [
+        "Ελληνικά"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "eo",
+      "name_zh": "世界语",
+      "name_en": "Esperanto",
+      "keywords": [
+        "Esperanto"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "et",
+      "name_zh": "爱沙尼亚语",
+      "name_en": "Estonian",
+      "keywords": [
+        "eesti"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "eu",
+      "name_zh": "巴斯克语",
+      "name_en": "Basque",
+      "keywords": [
+        "euskara"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "fa",
+      "name_zh": "波斯语",
+      "name_en": "Persian",
+      "keywords": [
+        "فارسی"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "fi",
+      "name_zh": "芬兰语",
+      "name_en": "Finnish",
+      "keywords": [
+        "suomi"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "fo",
+      "name_zh": "法罗语",
+      "name_en": "Faroese",
+      "keywords": [
+        "føroyskt"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "fy",
+      "name_zh": "西弗里西亚语",
+      "name_en": "Western Frisian",
+      "keywords": [
+        "Frysk"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ga",
+      "name_zh": "爱尔兰语",
+      "name_en": "Irish",
+      "keywords": [
+        "Gaeilge"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "gd",
+      "name_zh": "苏格兰盖尔语",
+      "name_en": "Scottish Gaelic",
+      "keywords": [
+        "Gàidhlig"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "gl",
+      "name_zh": "加利西亚语",
+      "name_en": "Galician",
+      "keywords": [
+        "galego"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "gu",
+      "name_zh": "古吉拉特语",
+      "name_en": "Gujarati",
+      "keywords": [
+        "ગુજરાતી"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ha",
+      "name_zh": "豪萨语",
+      "name_en": "Hausa",
+      "keywords": [
+        "Hausa"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "he",
+      "name_zh": "希伯来语",
+      "name_en": "Hebrew",
+      "keywords": [
+        "עברית"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "hi",
+      "name_zh": "印地语",
+      "name_en": "Hindi",
+      "keywords": [
+        "हिन्दी"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "hr",
+      "name_zh": "克罗地亚语",
+      "name_en": "Croatian",
+      "keywords": [
+        "hrvatski"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ht",
+      "name_zh": "海地克里奥尔语",
+      "name_en": "Haitian Creole",
+      "keywords": [
+        "海地克里奥尔语"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "hu",
+      "name_zh": "匈牙利语",
+      "name_en": "Hungarian",
+      "keywords": [
+        "magyar"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "hy",
+      "name_zh": "亚美尼亚语",
+      "name_en": "Armenian",
+      "keywords": [
+        "հայերեն"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "id",
+      "name_zh": "印度尼西亚语",
+      "name_en": "Indonesian",
+      "keywords": [
+        "Indonesia"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ig",
+      "name_zh": "伊博语",
+      "name_en": "Igbo",
+      "keywords": [
+        "Igbo"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "is",
+      "name_zh": "冰岛语",
+      "name_en": "Icelandic",
+      "keywords": [
+        "íslenska"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "jv",
+      "name_zh": "爪哇语",
+      "name_en": "Javanese",
+      "keywords": [
+        "Jawa"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ka",
+      "name_zh": "格鲁吉亚语",
+      "name_en": "Georgian",
+      "keywords": [
+        "ქართული"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "kk",
+      "name_zh": "哈萨克语",
+      "name_en": "Kazakh",
+      "keywords": [
+        "қазақ тілі"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "km",
+      "name_zh": "高棉语",
+      "name_en": "Khmer",
+      "keywords": [
+        "ខ្មែរ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "kn",
+      "name_zh": "卡纳达语",
+      "name_en": "Kannada",
+      "keywords": [
+        "ಕನ್ನಡ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ku",
+      "name_zh": "库尔德语",
+      "name_en": "Kurdish",
+      "keywords": [
+        "kurdî (kurmancî)"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ky",
+      "name_zh": "柯尔克孜语",
+      "name_en": "Kyrgyz",
+      "keywords": [
+        "кыргызча"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "la",
+      "name_zh": "拉丁语",
+      "name_en": "Latin",
+      "keywords": [
+        "拉丁语",
+        "Latina"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "lb",
+      "name_zh": "卢森堡语",
+      "name_en": "Luxembourgish",
+      "keywords": [
+        "Lëtzebuergesch"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "lo",
+      "name_zh": "老挝语",
+      "name_en": "Lao",
+      "keywords": [
+        "ລາວ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "lt",
+      "name_zh": "立陶宛语",
+      "name_en": "Lithuanian",
+      "keywords": [
+        "lietuvių"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "lv",
+      "name_zh": "拉脱维亚语",
+      "name_en": "Latvian",
+      "keywords": [
+        "latviešu"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "mg",
+      "name_zh": "马拉加斯语",
+      "name_en": "Malagasy",
+      "keywords": [
+        "Malagasy"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "mi",
+      "name_zh": "毛利语",
+      "name_en": "Māori",
+      "keywords": [
+        "Māori"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "mk",
+      "name_zh": "马其顿语",
+      "name_en": "Macedonian",
+      "keywords": [
+        "македонски"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ml",
+      "name_zh": "马拉雅拉姆语",
+      "name_en": "Malayalam",
+      "keywords": [
+        "മലയാളം"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "mn",
+      "name_zh": "蒙古语",
+      "name_en": "Mongolian",
+      "keywords": [
+        "монгол"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "mr",
+      "name_zh": "马拉地语",
+      "name_en": "Marathi",
+      "keywords": [
+        "मराठी"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ms",
+      "name_zh": "马来语",
+      "name_en": "Malay",
+      "keywords": [
+        "Melayu"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "mt",
+      "name_zh": "马耳他语",
+      "name_en": "Maltese",
+      "keywords": [
+        "Malti"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "my",
+      "name_zh": "缅甸语",
+      "name_en": "Burmese",
+      "keywords": [
+        "မြန်မာ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "nb",
+      "name_zh": "书面挪威语",
+      "name_en": "Norwegian Bokmål",
+      "keywords": [
+        "norsk bokmål"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ne",
+      "name_zh": "尼泊尔语",
+      "name_en": "Nepali",
+      "keywords": [
+        "नेपाली"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "nl",
+      "name_zh": "荷兰语",
+      "name_en": "Dutch",
+      "keywords": [
+        "Nederlands"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "nn",
+      "name_zh": "挪威尼诺斯克语",
+      "name_en": "Norwegian Nynorsk",
+      "keywords": [
+        "norsk nynorsk"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "no",
+      "name_zh": "挪威语",
+      "name_en": "Norwegian",
+      "keywords": [
+        "norsk"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "oc",
+      "name_zh": "奥克语",
+      "name_en": "Occitan",
+      "keywords": [
+        "occitan",
+        "Occitan"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "or",
+      "name_zh": "奥里亚语",
+      "name_en": "Odia",
+      "keywords": [
+        "ଓଡ଼ିଆ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "pa",
+      "name_zh": "旁遮普语",
+      "name_en": "Punjabi",
+      "keywords": [
+        "ਪੰਜਾਬੀ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "pl",
+      "name_zh": "波兰语",
+      "name_en": "Polish",
+      "keywords": [
+        "polski"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ps",
+      "name_zh": "普什图语",
+      "name_en": "Pashto",
+      "keywords": [
+        "پښتو"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "qu",
+      "name_zh": "克丘亚语",
+      "name_en": "Quechua",
+      "keywords": [
+        "Runasimi"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ro",
+      "name_zh": "罗马尼亚语",
+      "name_en": "Romanian",
+      "keywords": [
+        "română"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sa",
+      "name_zh": "梵语",
+      "name_en": "Sanskrit",
+      "keywords": [
+        "संस्कृत भाषा",
+        "संस्कृतम्"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sd",
+      "name_zh": "信德语",
+      "name_en": "Sindhi",
+      "keywords": [
+        "سنڌي"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "si",
+      "name_zh": "僧伽罗语",
+      "name_en": "Sinhala",
+      "keywords": [
+        "සිංහල"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sk",
+      "name_zh": "斯洛伐克语",
+      "name_en": "Slovak",
+      "keywords": [
+        "slovenčina"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sl",
+      "name_zh": "斯洛文尼亚语",
+      "name_en": "Slovenian",
+      "keywords": [
+        "slovenščina"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "so",
+      "name_zh": "索马里语",
+      "name_en": "Somali",
+      "keywords": [
+        "Soomaali"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sq",
+      "name_zh": "阿尔巴尼亚语",
+      "name_en": "Albanian",
+      "keywords": [
+        "shqip"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sr",
+      "name_zh": "塞尔维亚语",
+      "name_en": "Serbian",
+      "keywords": [
+        "српски"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "su",
+      "name_zh": "巽他语",
+      "name_en": "Sundanese",
+      "keywords": [
+        "Basa Sunda"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sv",
+      "name_zh": "瑞典语",
+      "name_en": "Swedish",
+      "keywords": [
+        "svenska"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sw",
+      "name_zh": "斯瓦希里语",
+      "name_en": "Swahili",
+      "keywords": [
+        "Kiswahili"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ta",
+      "name_zh": "泰米尔语",
+      "name_en": "Tamil",
+      "keywords": [
+        "தமிழ்"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "te",
+      "name_zh": "泰卢固语",
+      "name_en": "Telugu",
+      "keywords": [
+        "తెలుగు"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "tg",
+      "name_zh": "塔吉克语",
+      "name_en": "Tajik",
+      "keywords": [
+        "тоҷикӣ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "th",
+      "name_zh": "泰语",
+      "name_en": "Thai",
+      "keywords": [
+        "ไทย"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "tk",
+      "name_zh": "土库曼语",
+      "name_en": "Turkmen",
+      "keywords": [
+        "türkmen dili"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "tl",
+      "name_zh": "菲律宾语",
+      "name_en": "Filipino",
+      "keywords": [
+        "Filipino",
+        "Tagalog"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "tr",
+      "name_zh": "土耳其语",
+      "name_en": "Turkish",
+      "keywords": [
+        "Türkçe"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "tt",
+      "name_zh": "鞑靼语",
+      "name_en": "Tatar",
+      "keywords": [
+        "татар"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ug",
+      "name_zh": "维吾尔语",
+      "name_en": "Uyghur",
+      "keywords": [
+        "ئۇيغۇرچە"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "uk",
+      "name_zh": "乌克兰语",
+      "name_en": "Ukrainian",
+      "keywords": [
+        "українська"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ur",
+      "name_zh": "乌尔都语",
+      "name_en": "Urdu",
+      "keywords": [
+        "اردو"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "uz",
+      "name_zh": "乌兹别克语",
+      "name_en": "Uzbek",
+      "keywords": [
+        "o‘zbek"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "vi",
+      "name_zh": "越南语",
+      "name_en": "Vietnamese",
+      "keywords": [
+        "Tiếng Việt"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "yi",
+      "name_zh": "意第绪语",
+      "name_en": "Yiddish",
+      "keywords": [
+        "ייִדיש"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "yo",
+      "name_zh": "约鲁巴语",
+      "name_en": "Yoruba",
+      "keywords": [
+        "Èdè Yorùbá"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "zu",
+      "name_zh": "祖鲁语",
+      "name_en": "Zulu",
+      "keywords": [
+        "isiZulu"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "yue",
+      "name_zh": "粤语",
+      "name_en": "Cantonese",
+      "keywords": [
+        "粵語",
+        "广东话",
+        "廣東話"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "grc",
+      "name_zh": "古希腊语",
+      "name_en": "Ancient Greek",
+      "keywords": [
+        "古希腊语",
+        "Ἑλληνική"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "zh-Hans",
+      "name_zh": "简体中文",
+      "name_en": "Simplified Chinese",
+      "keywords": [
+        "简体中文"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "zh-Hant",
+      "name_zh": "繁体中文",
+      "name_en": "Traditional Chinese",
+      "keywords": [
+        "繁體中文"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "fil",
+      "name_zh": "菲律宾语",
+      "name_en": "Filipino",
+      "keywords": [
+        "Filipino"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "haw",
+      "name_zh": "夏威夷语",
+      "name_en": "Hawaiian",
+      "keywords": [
+        "ʻŌlelo Hawaiʻi"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ceb",
+      "name_zh": "宿务语",
+      "name_en": "Cebuano",
+      "keywords": [
+        "Cebuano"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "hmn",
+      "name_zh": "苗语",
+      "name_en": "Hmong",
+      "keywords": [
+        "苗语",
+        "Hmoob"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "mai",
+      "name_zh": "迈蒂利语",
+      "name_en": "Maithili",
+      "keywords": [
+        "मैथिली"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "kok",
+      "name_zh": "孔卡尼语",
+      "name_en": "Konkani",
+      "keywords": [
+        "कोंकणी"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "doi",
+      "name_zh": "多格拉语",
+      "name_en": "Dogri",
+      "keywords": [
+        "डोगरी"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sat",
+      "name_zh": "桑塔利语",
+      "name_en": "Santali",
+      "keywords": [
+        "ᱥᱟᱱᱛᱟᱲᱤ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "bho",
+      "name_zh": "博杰普尔语",
+      "name_en": "Bhojpuri",
+      "keywords": [
+        "भोजपुरी"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sm",
+      "name_zh": "萨摩亚语",
+      "name_en": "Samoan",
+      "keywords": [
+        "萨摩亚语",
+        "Gagana Samoa"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "to",
+      "name_zh": "汤加语",
+      "name_en": "Tongan",
+      "keywords": [
+        "lea fakatonga"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ba",
+      "name_zh": "巴什基尔语",
+      "name_en": "Bashkir",
+      "keywords": [
+        "巴什基尔语",
+        "башҡортса"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "cv",
+      "name_zh": "楚瓦什语",
+      "name_en": "Chuvash",
+      "keywords": [
+        "чӑваш"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "os",
+      "name_zh": "奥塞梯语",
+      "name_en": "Ossetic",
+      "keywords": [
+        "ирон"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "rm",
+      "name_zh": "罗曼什语",
+      "name_en": "Romansh",
+      "keywords": [
+        "rumantsch"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "se",
+      "name_zh": "北方萨米语",
+      "name_en": "Northern Sami",
+      "keywords": [
+        "davvisámegiella"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ti",
+      "name_zh": "提格利尼亚语",
+      "name_en": "Tigrinya",
+      "keywords": [
+        "ትግርኛ"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "rw",
+      "name_zh": "卢旺达语",
+      "name_en": "Kinyarwanda",
+      "keywords": [
+        "Ikinyarwanda"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "om",
+      "name_zh": "奥罗莫语",
+      "name_en": "Oromo",
+      "keywords": [
+        "Oromoo"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ts",
+      "name_zh": "聪加语",
+      "name_en": "Tsonga",
+      "keywords": [
+        "聪加语"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "xh",
+      "name_zh": "科萨语",
+      "name_en": "Xhosa",
+      "keywords": [
+        "IsiXhosa"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "sn",
+      "name_zh": "绍纳语",
+      "name_en": "Shona",
+      "keywords": [
+        "chiShona"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "ny",
+      "name_zh": "齐切瓦语",
+      "name_en": "Nyanja",
+      "keywords": [
+        "齐切瓦语",
+        "Chichewa"
+      ],
+      "pinned": false
+    },
+    {
+      "code": "st",
+      "name_zh": "南索托语",
+      "name_en": "Southern Sotho",
+      "keywords": [
+        "Sesotho"
+      ],
+      "pinned": false
+    }
+  ]
+}
