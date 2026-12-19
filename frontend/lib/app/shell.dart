@@ -1,0 +1,312 @@
+import 'dart:async';
+
+import 'package:ai_translator/app/actions.dart';
+import 'package:ai_translator/app/shortcuts.dart';
+import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:ai_translator/core/network/request_context.dart';
+import 'package:ai_translator/core/privacy/route_privacy.dart';
+import 'package:ai_translator/core/widgets/privacy_route_badge.dart';
+import 'package:ai_translator/features/documents/presentation/document_task_drawer.dart';
+import 'package:ai_translator/features/history/presentation/history_drawer.dart';
+import 'package:ai_translator/services/session/session_controller.dart';
+import 'package:flutter/material.dart' hide Route;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:window_manager/window_manager.dart';
+
+final desktopIntegrationEnabledProvider = Provider<bool>((ref) => false);
+
+final class OperationState {
+  const OperationState({this.instant = 0, this.documents = 0});
+  final int instant;
+  final int documents;
+  bool get active => instant > 0 || documents > 0;
+}
+
+final class OperationTracker extends Notifier<OperationState> {
+  @override
+  OperationState build() => const OperationState();
+  void instant(bool active) => state = OperationState(
+    instant: (state.instant + (active ? 1 : -1)).clamp(0, 1 << 30),
+    documents: state.documents,
+  );
+  void document(bool active) => state = OperationState(
+    instant: state.instant,
+    documents: (state.documents + (active ? 1 : -1)).clamp(0, 1 << 30),
+  );
+}
+
+final operationTrackerProvider =
+    NotifierProvider<OperationTracker, OperationState>(OperationTracker.new);
+
+final class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key, required this.navigationShell});
+  final StatefulNavigationShell navigationShell;
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
+  bool _drawerOpen = true;
+  bool _desktopEnabled = false;
+  VoidCallback? _unregister;
+  @override
+  void initState() {
+    super.initState();
+    _desktopEnabled = ref.read(desktopIntegrationEnabledProvider);
+    if (_desktopEnabled) {
+      windowManager.addListener(this);
+      unawaited(windowManager.setPreventClose(true));
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _unregister ??= ref
+        .read(appActionRegistryProvider)
+        .register(AppActions.drawer, _toggleDrawer, scope: 'global');
+  }
+
+  @override
+  void dispose() {
+    _unregister?.call();
+    if (_desktopEnabled) windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  void _toggleDrawer() {
+    setState(() => _drawerOpen = !_drawerOpen);
+    if (!mounted) return;
+    if (MediaQuery.sizeOf(context).width < 1280) {
+      final scaffold = Scaffold.of(context);
+      if (_drawerOpen)
+        scaffold.openEndDrawer();
+      else
+        scaffold.closeEndDrawer();
+    }
+  }
+
+  @override
+  void onWindowClose() => unawaited(_handleClose());
+  Future<void> _handleClose() async {
+    if (!mounted) return;
+    final active = ref.read(operationTrackerProvider).active;
+    final close = active
+        ? await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('关闭 AI Translator？'),
+              content: const Text('即时翻译将取消，文档将保存断点并暂停。'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('继续使用'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('关闭应用'),
+                ),
+              ],
+            ),
+          )
+        : true;
+    if (close == true) {
+      await ref.read(sessionControllerProvider.notifier).shutdown();
+      await windowManager.destroy();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(sessionControllerProvider);
+    final index = widget.navigationShell.currentIndex;
+    final width = MediaQuery.sizeOf(context).width;
+    final expanded = width >= 1440;
+    final pinnedDrawer = width >= 1280 && index != 3 && _drawerOpen;
+    return AppShortcuts(
+      child: Scaffold(
+        endDrawer: index == 3
+            ? null
+            : Drawer(width: 360, child: _DrawerContents(index: index)),
+        body: Row(
+          children: [
+            SizedBox(
+              width: expanded ? 208 : 72,
+              child: SingleChildScrollView(
+                child: SizedBox(
+                  height: 1200,
+                  child: NavigationRail(
+                    extended: expanded,
+                    minWidth: 72,
+                    minExtendedWidth: 208,
+                    selectedIndex: index,
+                    onDestinationSelected: widget.navigationShell.goBranch,
+                    labelType: expanded
+                        ? NavigationRailLabelType.none
+                        : NavigationRailLabelType.all,
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.book_outlined),
+                        label: Text('词典'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.translate),
+                        label: Text('文本'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.description_outlined),
+                        label: Text('文档'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.settings_outlined),
+                        label: Text('设置'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(
+              child: Column(
+                children: [
+                  TopStatusBar(
+                    task: switch (index) {
+                      0 => TaskType.word,
+                      1 => TaskType.text,
+                      2 => TaskType.document,
+                      _ => null,
+                    },
+                  ),
+                  Expanded(child: widget.navigationShell),
+                  if (session.notices.isNotEmpty)
+                    Material(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        child: Wrap(
+                          spacing: 16,
+                          children: session.notices
+                              .map((notice) => Text('• $notice'))
+                              .toList(),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (pinnedDrawer)
+              SizedBox(
+                width: width >= 1600 ? 400 : 340,
+                child: _DrawerContents(index: index),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class TopStatusBar extends ConsumerWidget {
+  const TopStatusBar({super.key, this.task});
+  final TaskType? task;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionControllerProvider);
+    final route = task == null
+        ? null
+        : ref.read(sessionControllerProvider.notifier).routeFor(task!);
+    ProviderDto? provider;
+    for (final item in session.providers) {
+      if (item.providerId == route?.providerId) provider = item;
+    }
+    final privacy = RoutePrivacyResolver.resolve(
+      backendMode: session.info?.mode == 'remote'
+          ? BackendMode.remote
+          : BackendMode.sidecar,
+      isLocal: provider?.isLocal ?? false,
+      baseUrl: provider?.baseUrl,
+      proxy: provider?.proxy,
+      detectorProvider: session.settings.detectorProvider,
+    );
+    final (healthColor, healthLabel) = switch (session.status) {
+      SessionStatus.ready => (Colors.green, '已连接'),
+      SessionStatus.degraded => (Colors.orange, '降级'),
+      SessionStatus.recovering ||
+      SessionStatus.starting => (Colors.orange, '恢复中'),
+      SessionStatus.failed => (Colors.red, '不可用'),
+    };
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              Text(session.info?.mode == 'remote' ? '远程后端' : '本机 Sidecar'),
+              const SizedBox(width: 12),
+              PopupMenuButton<Route>(
+                enabled: session.providers.isNotEmpty && task != null,
+                onSelected: (value) => ref
+                    .read(sessionControllerProvider.notifier)
+                    .setTemporaryRoute(task!, value),
+                itemBuilder: (_) => [
+                  for (final item in session.providers)
+                    for (final model in item.models)
+                      PopupMenuItem(
+                        value: Route(
+                          providerId: item.providerId,
+                          modelId: model.modelId,
+                        ),
+                        child: Text('${item.name} · ${model.modelId}'),
+                      ),
+                ],
+                child: Chip(
+                  label: Text(
+                    route == null
+                        ? '场景模型：未配置'
+                        : '${provider?.name ?? 'Provider'} · ${route.modelId}',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              PrivacyRouteBadge(route: privacy),
+              const SizedBox(width: 12),
+              IconButton(
+                tooltip: '健康诊断：$healthLabel',
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    title: Text('后端诊断 · $healthLabel'),
+                    content: SelectableText(
+                      'API ${session.health?.apiVersion ?? '-'}\n'
+                      'DB ${session.health?.db ?? '-'}\nTypst ${session.health?.typstAvailable ?? false}\n'
+                      '信任域 ${session.trustDomainKey}',
+                    ),
+                  ),
+                ),
+                icon: Icon(Icons.circle, color: healthColor, size: 16),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final class _DrawerContents extends StatelessWidget {
+  const _DrawerContents({required this.index});
+  final int index;
+  @override
+  Widget build(BuildContext context) => index == 2
+      ? const DocumentTaskDrawer()
+      : HistoryDrawer(taskType: index == 0 ? TaskType.word : TaskType.text);
+}

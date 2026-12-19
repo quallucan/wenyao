@@ -39,6 +39,7 @@ final class SidecarSupervisor {
     SidecarShutdown? shutdown,
     Future<void> Function(Duration delay)? delay,
     this.autoRestart = true,
+    this.additionalArguments = const [],
   }) : _healthCheck = healthCheck ?? _defaultHealth,
        _shutdown = shutdown ?? _defaultShutdown,
        _delay = delay ?? ((value) => Future<void>.delayed(value));
@@ -50,6 +51,7 @@ final class SidecarSupervisor {
   final SidecarShutdown _shutdown;
   final Future<void> Function(Duration) _delay;
   final bool autoRestart;
+  final List<String> additionalArguments;
   static const backoff = <Duration>[
     Duration(seconds: 1),
     Duration(seconds: 2),
@@ -95,6 +97,7 @@ final class SidecarSupervisor {
             '--parent-pid',
             '$pid',
             '--token-stdin',
+            ...additionalArguments,
           ])
           .timeout(_remaining(stopwatch));
       if (currentGeneration != _generation)

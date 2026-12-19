@@ -11,6 +11,7 @@ final class DocumentChunkSlot {
     this.errorCode,
     this.revision = 0,
     this.lastSequence = 0,
+    this.hasDelta = false,
   });
   final String chunkId;
   final int chunkIndex;
@@ -20,6 +21,7 @@ final class DocumentChunkSlot {
   final ApiErrorCode? errorCode;
   final int revision;
   final int lastSequence;
+  final bool hasDelta;
   bool get isPreserved => status == BlockState.preserved;
   String get displayText =>
       translatedMarkdown ?? (isPreserved ? sourceMarkdown : '');
@@ -32,6 +34,7 @@ final class DocumentChunkSlot {
     Object? errorCode = undefined,
     int? revision,
     int? lastSequence,
+    bool? hasDelta,
   }) => DocumentChunkSlot(
     chunkId: chunkId ?? this.chunkId,
     chunkIndex: chunkIndex,
@@ -45,6 +48,7 @@ final class DocumentChunkSlot {
         : errorCode as ApiErrorCode?,
     revision: revision ?? this.revision,
     lastSequence: lastSequence ?? this.lastSequence,
+    hasDelta: hasDelta ?? this.hasDelta,
   );
 }
 
@@ -160,13 +164,14 @@ final class DocumentSlotReducer {
         _state.retryChunkIndex == index && _state.retryPreview != null;
     final old = retrying ? _state.retryPreview : _state.slots[index];
     final slot = old ?? DocumentChunkSlot(chunkId: '', chunkIndex: index);
-    final text = (old?.translatedMarkdown == null)
-        ? event.text
-        : old!.translatedMarkdown! + event.text;
+    final text = (old?.hasDelta == true)
+        ? old!.translatedMarkdown! + event.text
+        : event.text;
     final updated = slot.copyWith(
       translatedMarkdown: text,
       lastSequence: event.sequence,
       revision: slot.revision + 1,
+      hasDelta: true,
     );
     if (retrying) {
       _state = _copy(
@@ -209,6 +214,7 @@ final class DocumentSlotReducer {
       translatedMarkdown: null,
       status: BlockState.running,
       revision: old.revision + 1,
+      hasDelta: false,
     );
     _state = DocumentSlotState(
       docId: _state.docId,
