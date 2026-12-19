@@ -1,0 +1,43 @@
+name: ai_translator
+description: Academic LLM dictionary and translation workstation.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0-41.0.dev
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  fast_immutable_collections: ^11.1.0
+  go_router: ^17.0.0
+  dio: ^5.9.0
+  markdown: ^7.3.0
+  flutter_math_fork: ^0.7.2
+  highlight: ^0.7.0
+  window_manager: ^0.5.1
+  screen_retriever: ^0.2.0
+  file_selector: ^1.0.4
+  desktop_drop: ^0.6.1
+  logging: ^1.3.0
+  path: ^1.9.1
+  uuid: ^4.5.2
+  ffi: ^2.1.4
+  win32: ^5.14.0
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.9.0
+  collection: ^1.19.1
+  meta: ^1.17.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  build_runner: ^2.10.1
+  json_serializable: ^6.11.1
+  mocktail: ^1.0.4
+  fake_async: ^1.3.3
+
+flutter:
+  uses-material-design: true

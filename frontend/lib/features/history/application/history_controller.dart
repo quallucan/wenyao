@@ -1,0 +1,119 @@
+import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:ai_translator/core/network/api_client.dart';
+import 'package:ai_translator/services/session/session_controller.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+final class HistoryState {
+  const HistoryState({
+    this.items = const [],
+    this.total = 0,
+    this.offset = 0,
+    this.limit = 20,
+    this.filter = const HistoryFilter(),
+    this.selected,
+    this.error,
+  });
+  final List<HistoryItem> items;
+  final int total;
+  final int offset;
+  final int limit;
+  final HistoryFilter filter;
+  final HistoryItem? selected;
+  final Object? error;
+  HistoryState copyWith({
+    List<HistoryItem>? items,
+    int? total,
+    int? offset,
+    int? limit,
+    HistoryFilter? filter,
+    HistoryItem? selected,
+    Object? error = undefined,
+  }) => HistoryState(
+    items: items ?? this.items,
+    total: total ?? this.total,
+    offset: offset ?? this.offset,
+    limit: limit ?? this.limit,
+    filter: filter ?? this.filter,
+    selected: selected ?? this.selected,
+    error: error == undefined ? this.error : error,
+  );
+}
+
+final class HistoryController extends Notifier<HistoryState> {
+  @override
+  HistoryState build() => const HistoryState();
+  ApiClient get _client => ref.read(sessionControllerProvider).client!;
+  Future<void> load({TaskType? taskType}) async {
+    try {
+      final filter = state.filter.copyWith(
+        taskType: taskType ?? state.filter.taskType,
+      );
+      final page = await _client.history(
+        offset: state.offset,
+        limit: state.limit,
+        filter: filter,
+      );
+      state = state.copyWith(
+        items: page.items,
+        total: page.total,
+        filter: filter,
+        error: null,
+      );
+    } catch (error) {
+      state = state.copyWith(error: error);
+    }
+  }
+
+  Future<void> setFilter(HistoryFilter filter) async {
+    state = state.copyWith(filter: filter, offset: 0);
+    await load();
+  }
+
+  Future<void> page(int delta) async {
+    final next = (state.offset + delta).clamp(
+      0,
+      (state.total - 1).clamp(0, 1 << 30),
+    );
+    state = state.copyWith(offset: next);
+    await load();
+  }
+
+  Future<void> detail(String id) async {
+    final item = await _client.historyDetail(id);
+    state = state.copyWith(selected: item);
+  }
+
+  Future<void> pin(HistoryItem item, bool pinned) async {
+    final previous = state.items;
+    state = state.copyWith(
+      items: [
+        for (final current in previous)
+          current.historyId == item.historyId
+              ? current.copyWith(isPinned: pinned)
+              : current,
+      ],
+    );
+    try {
+      await _client.setHistoryPinned(item.historyId, pinned);
+    } catch (error) {
+      state = state.copyWith(items: previous, error: error);
+    }
+  }
+
+  Future<void> deleteItem(HistoryItem item) async {
+    await _client.deleteHistoryItem(item.historyId);
+    await load();
+  }
+
+  Future<int> deleteBatch({bool confirmAll = false}) async {
+    final deleted = await _client.deleteHistory(
+      filter: state.filter,
+      confirmAll: confirmAll,
+    );
+    await load();
+    return deleted;
+  }
+}
+
+final historyControllerProvider =
+    NotifierProvider<HistoryController, HistoryState>(HistoryController.new);
