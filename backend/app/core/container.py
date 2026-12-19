@@ -3,11 +3,16 @@ from contextlib import suppress
 
 from app.api.schemas.common import Catalog
 from app.api.sse import SSEHub
+from app.language.registry import LanguageDetectorRegistry
+from app.llm.gateway import Gateway
+from app.llm.limits import Limits
+from app.llm.transport import HttpPool
 from app.platform.fonts import FontRegistry
 from app.platform.network import resolve
 from app.platform.paths import PlatformPaths
 from app.platform.secrets import KeyringSecretStore, SecretStore
 from app.services.preferences import PreferenceService
+from app.services.translation import TranslationService
 from app.storage.engine import Database
 from app.storage.unit_of_work import UnitOfWork
 
@@ -26,6 +31,8 @@ class Container:
         clock: Clock | None = None,
         shutdown=None,
         resolver=resolve,
+        transport_factory=None,
+        limits=None,
     ):
         self.config = config
         self.paths = paths or PlatformPaths()
@@ -39,9 +46,15 @@ class Container:
         self.db = Database(self.paths.db)
         self.uow = UnitOfWork(self.db)
         self.sse = SSEHub(self.clock)
-        self.detectors = ("llm_auto",)
+        self.detectors = LanguageDetectorRegistry()
+        self.pool = HttpPool(config, resolver, transport_factory=transport_factory)
+        self.limits = limits or Limits(self.clock)
         self.preferences = PreferenceService(
-            self.uow, self.secrets, self.clock, config, self.detectors, resolver
+            self.uow, self.secrets, self.clock, config, self.detectors, resolver, self.pool.retire
+        )
+        self.gateway = Gateway(self.preferences, self.pool, self.limits, self.clock)
+        self.translation = TranslationService(
+            self.preferences, self.gateway, self.detectors, self.catalog, self.clock
         )
         self.maintenance = None
 
@@ -61,6 +74,9 @@ class Container:
             self.maintenance.cancel()
             with suppress(asyncio.CancelledError):
                 await self.maintenance
+        await self.translation.aclose()
+        await self.pool.aclose()
+        await self.detectors.aclose()
         self.sse.close()
         try:
             await self.db.close()

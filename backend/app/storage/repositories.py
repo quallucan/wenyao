@@ -32,6 +32,9 @@ class SettingsRepository(Repository):
             "settings_json"
         ]
 
+    async def revision(self):
+        return (await self.one("SELECT revision FROM app_settings WHERE id=1"))["revision"]
+
     async def save(self, data, now):
         await self.execute(
             "UPDATE app_settings SET settings_json=?, revision=revision+1,updated_at=? WHERE id=1",

@@ -4,17 +4,41 @@ import asyncio
 import re
 from collections import Counter
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 from uuid import uuid4
 
 from pydantic import MISSING, ValidationError
 
-from app.api.schemas.preferences import Bundle, BundleProvider, Provider, ProviderWrite, Settings
+from app.api.schemas.common import Route
+from app.api.schemas.preferences import (
+    Bundle,
+    BundleProvider,
+    Provider,
+    ProviderWrite,
+    Proxy,
+    Settings,
+)
 from app.core.clock import rfc3339
 from app.core.errors import AppError, invalid
 from app.core.errors import ErrorCode as E
 from app.platform.network import check_endpoint
 from app.platform.secrets import Credentials, mask_last4
+
+
+@dataclass(frozen=True, repr=False)
+class ProviderLease:
+    provider: BundleProvider
+    proxy: Proxy
+    credentials: Credentials
+    credential_ref: str | None
+    settings: Settings
+    revision: int
+    route: Route | None
+    fallback: Route | None
+
+    def __iter__(self):
+        return iter((self.provider, self.proxy, self.credentials))
 
 
 def merge(old, patch):
@@ -72,7 +96,8 @@ def safe_export(value):
 
 
 class PreferenceService:
-    def __init__(self, uow, secrets, clock, config, detectors, resolver):
+    def __init__(self, uow, secrets, clock, config, detectors, resolver, retire=None):
+        self.retire = retire
         self.uow = uow
         self.secrets = secrets
         self.clock = clock
@@ -119,18 +144,41 @@ class PreferenceService:
         return found
 
     @asynccontextmanager
-    async def lease_provider(self, uid):
-        """B2 adapter hook: capture one endpoint and its credential revision atomically."""
+    async def lease_provider(self, uid, *, task_type=None, model_id=None):
+        """Atomically freeze a route, endpoint, credentials and settings without retaining SQL locks."""
         async with self.changes:
             async with self.uow() as tx:
                 rows, providers, settings = await state(tx)
+                revision = await tx.settings.revision()
+            route = Route(provider_id=uid, model_id=model_id) if uid and model_id else None
+            if task_type:
+                route = route or getattr(settings.routes, task_type) or settings.routes.default
+                if not route or not available(providers.get(route.provider_id), route.model_id):
+                    raise invalid("routes")
+                uid = route.provider_id
             provider = require(providers, uid)
             if not provider.enabled:
                 raise invalid("provider_id")
-            credentials = await self.credentials(rows[uid]["credential_ref"])
+            fallback = settings.routes.quota_fallback
+            if fallback and (
+                fallback == route
+                or not available(providers.get(fallback.provider_id), fallback.model_id)
+            ):
+                fallback = None
+            ref = rows[uid]["credential_ref"]
+            credentials = await self.credentials(ref)
             self.leases[uid] += 1
         try:
-            yield provider, provider.proxy or settings.proxy, credentials
+            yield ProviderLease(
+                provider,
+                provider.proxy or settings.proxy,
+                credentials,
+                ref,
+                settings,
+                revision,
+                route,
+                fallback,
+            )
         finally:
             self.leases[uid] -= 1
             if not self.leases[uid]:
@@ -261,6 +309,8 @@ class PreferenceService:
             finally:
                 if old_ref != ref:
                     await self.cleanup()
+            if current and self.retire:
+                await self.retire(uid)
             return self.public(row, creds)
 
     async def delete_provider(self, uid):
@@ -276,6 +326,8 @@ class PreferenceService:
                 if ref:
                     await tx.cleanup.queue(ref, self.now())
             await self.cleanup()
+            if self.retire:
+                await self.retire(uid)
 
     async def settings(self):
         async with self.uow() as tx:
@@ -294,6 +346,10 @@ class PreferenceService:
                 rows, providers, original = await state(tx)
                 await self.validate_state(tx, rows, providers, original, providers, settings)
                 await tx.settings.save(settings.model_dump_json(), self.now())
+            if self.retire and original.proxy != settings.proxy:
+                for uid, provider in providers.items():
+                    if provider.proxy is None:
+                        await self.retire(uid)
             return settings
 
     async def export(self):
@@ -316,4 +372,10 @@ class PreferenceService:
                 ref = rows.get(p.provider_id, {}).get("credential_ref")
                 await tx.providers.save(p.provider_id, p, ref, self.now())
             await tx.settings.save(bundle.settings.model_dump_json(), self.now())
+        if self.retire:
+            for uid, provider in providers.items():
+                if provider != updated[uid] or (
+                    provider.proxy is None and settings.proxy != bundle.settings.proxy
+                ):
+                    await self.retire(uid)
         return bundle.settings

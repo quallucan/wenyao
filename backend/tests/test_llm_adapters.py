@@ -1,0 +1,468 @@
+import json
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+import httpcore
+import httpx
+import pytest
+from conftest import FakeClock, offline_resolve
+
+from app.api.schemas.common import Route, Usage
+from app.api.schemas.preferences import BundleProvider, Profile, Proxy, Settings
+from app.core.config import Config
+from app.core.errors import AppError, QuotaScope
+from app.core.errors import ErrorCode as E
+from app.llm.adapters import ADAPTERS
+from app.llm.adapters.base import MAX_FRAME, ChatRequest, Message, events
+from app.llm.limits import Limits, retry_after, upstream_error
+from app.llm.transport import HttpPool, TunnelStream
+from app.platform.secrets import Credentials
+
+
+class Bytes(httpx.AsyncByteStream):
+    def __init__(self, body):
+        self.body = body
+        self.closed = False
+
+    async def __aiter__(self):
+        for b in self.body:
+            yield bytes([b])
+
+    async def aclose(self):
+        self.closed = True
+
+
+def sse(*frames):
+    data = b": comment\r\n\r\nevent: ping\ndata: ignored\n\n"
+    for frame in frames:
+        if isinstance(frame, bytes):
+            data += frame
+        else:
+            data += b"data: " + json.dumps(frame, ensure_ascii=False).encode() + b"\r\n\r\n"
+    return httpx.Response(200, stream=Bytes(data))
+
+
+def provider(kind="openai_compatible", base="https://llm.example/v1"):
+    return BundleProvider(
+        name="p",
+        adapter_type=kind,
+        base_url=base,
+        provider_id=str(uuid4()),
+        models=[Profile(model_id="demo", context_window=8192, include_usage=True)],
+    )
+
+
+@asynccontextmanager
+async def adapter(handler, kind="openai_compatible", proxy=None, base="https://llm.example/v1"):
+    p = provider(kind, base)
+    pool = HttpPool(
+        Config(), offline_resolve, transport_factory=lambda _: httpx.MockTransport(handler)
+    )
+    try:
+        async with pool.lease(p, 1, proxy or Proxy()) as lease:
+            obj = ADAPTERS[kind](p, Credentials("demo-test"), lease)
+            req = ChatRequest(
+                route=Route(provider_id=p.provider_id, model_id="demo"),
+                profile=p.models[0],
+                system="system",
+                messages=[Message(role="user", content="input")],
+                request_id=str(uuid4()),
+                task_type="text",
+            )
+            yield obj, req
+    finally:
+        await pool.aclose()
+
+
+def choice(text, reason=None):
+    return {
+        "choices": [
+            {
+                "index": 0,
+                "delta": {"content": text, "reasoning_content": "hidden", "tool_calls": []},
+                "finish_reason": reason,
+            },
+            {"index": 1, "delta": {"content": "ignored"}},
+        ]
+    }
+
+
+async def test_openai_sse_capability_and_pinning():
+    bodies = []
+
+    def handle(request):
+        assert request.url.host == "8.8.8.8" and request.headers["host"] == "llm.example"
+        assert request.extensions["sni_hostname"] == "llm.example"
+        assert request.headers["authorization"] == "Bearer demo-test"
+        assert request.extensions["timeout"] == {"read": 90, "write": 15, "pool": 3, "connect": 5}
+        assert request.url.path == "/v1/chat/completions"
+        body = json.loads(request.content)
+        bodies.append(body)
+        if len(bodies) == 1:
+            assert body["stream_options"] == {"include_usage": True}
+            return httpx.Response(400, json={"error": {"param": "stream_options"}})
+        assert "stream_options" not in body
+        return sse(
+            b'data: {"choices":\r\ndata: []}\r\n\r\n',
+            choice("自"),
+            choice("旋", "stop"),
+            {"choices": [], "usage": {"prompt_tokens": 4, "completion_tokens": 2}},
+            b"data: [DONE]\n\n",
+        )
+
+    async with adapter(handle) as (obj, request):
+        for _ in range(2):
+            chunks = [c async for c in obj.stream_chat(request)]
+            assert "".join(c.text for c in chunks) == "自旋"
+            assert chunks[-1].finish == "stop" and chunks[-1].usage == Usage(
+                prompt_tokens=4, completion_tokens=2
+            )
+    assert len(bodies) == 3
+
+
+@pytest.mark.parametrize(
+    "raw,code",
+    [
+        (b"data: \xff\n\n", E.E_LLM_PROTOCOL_ERROR),
+        (b"data: {\n\n", E.E_LLM_PROTOCOL_ERROR),
+        (b"data: [DONE]\n\n", E.E_LLM_PROTOCOL_ERROR),
+        (choice("partial"), E.E_LLM_PROTOCOL_ERROR),
+        (choice("x", "length"), E.E_LLM_CONTEXT_OVERFLOW),
+        (choice("x", "content_filter"), E.E_LLM_CONTENT_FILTERED),
+    ],
+)
+async def test_bad_stream(raw, code):
+    async with adapter(lambda _: sse(raw)) as (obj, request):
+        with pytest.raises(AppError) as e:
+            _ = [c async for c in obj.stream_chat(request)]
+        assert e.value.code == code
+
+
+async def test_frame_limit():
+    async def too_large():
+        yield b"x" * (MAX_FRAME + 1)
+
+    with pytest.raises(AppError):
+        _ = [event async for event in events(too_large())]
+
+
+async def test_anthropic():
+    def handle(request):
+        assert (
+            request.headers["x-api-key"] == "demo-test"
+            and request.headers["anthropic-version"] == "2023-06-01"
+        )
+        body = json.loads(request.content)
+        assert (
+            body["system"] == "system"
+            and body["max_tokens"] == 4096
+            and request.url.path.endswith("/messages")
+        )
+        return sse(
+            {"type": "message_start", "message": {"usage": {"input_tokens": 11}}},
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking"}},
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "thinking_delta", "thinking": "hidden"},
+            },
+            {"type": "content_block_start", "index": 1, "content_block": {"type": "text"}},
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "text_delta", "text": "可见"},
+            },
+            {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {"type": "signature_delta", "signature": "hidden"},
+            },
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn"},
+                "usage": {"output_tokens": 4},
+            },
+            {"type": "message_stop"},
+        )
+
+    async with adapter(handle, "anthropic") as (obj, request):
+        chunks = [c async for c in obj.stream_chat(request)]
+        assert "".join(c.text for c in chunks) == "可见" and chunks[-1].usage == Usage(
+            prompt_tokens=11, completion_tokens=4
+        )
+    async with adapter(
+        lambda _: sse(b'event: error\ndata: {"error":{"type":"overloaded_error"}}\n\n'), "anthropic"
+    ) as (obj, request):
+        with pytest.raises(AppError) as e:
+            _ = [c async for c in obj.stream_chat(request)]
+        assert e.value.code == E.E_LLM_UPSTREAM_5XX
+
+
+async def test_gemini():
+    def handle(request):
+        assert request.headers["x-goog-api-key"] == "demo-test" and request.url.query == b"alt=sse"
+        assert request.url.path.endswith("/models/demo:streamGenerateContent")
+        assert json.loads(request.content)["systemInstruction"]["parts"] == [{"text": "system"}]
+        return sse(
+            {
+                "candidates": [
+                    {
+                        "content": {"parts": [{"thought": True, "text": "hidden"}, {"text": "光"}]},
+                        "finishReason": "STOP",
+                    }
+                ]
+            },
+            {"usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 2}},
+        )
+
+    async with adapter(handle, "gemini") as (obj, request):
+        chunks = [c async for c in obj.stream_chat(request)]
+        assert "".join(c.text for c in chunks) == "光" and chunks[-1].usage == Usage(
+            prompt_tokens=1, completion_tokens=2
+        )
+    async with adapter(lambda _: sse({"promptFeedback": {"blockReason": "SAFETY"}}), "gemini") as (
+        obj,
+        request,
+    ):
+        with pytest.raises(AppError) as e:
+            _ = [c async for c in obj.stream_chat(request)]
+        assert e.value.code == E.E_LLM_CONTENT_FILTERED
+
+
+@pytest.mark.parametrize(
+    "kind,data",
+    [
+        ("openai_compatible", {"choices": [{"message": {"content": "yes"}}]}),
+        (
+            "anthropic",
+            {
+                "content": [
+                    {"type": "thinking", "thinking": "secret"},
+                    {"type": "text", "text": "yes"},
+                ]
+            },
+        ),
+        (
+            "gemini",
+            {"candidates": [{"content": {"parts": [{"text": "yes"}]}, "finishReason": "STOP"}]},
+        ),
+    ],
+)
+async def test_complete_and_discover(kind, data):
+    def handle(request):
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={"models": [{"name": "models/m"}]}
+                if kind == "gemini"
+                else {"data": [{"id": "m"}]},
+            )
+        return httpx.Response(200, json=data)
+
+    async with adapter(handle, kind) as (obj, request):
+        result = await obj.complete_chat(request)
+        assert result.text == "yes" and result.usage.prompt_tokens is None
+        assert (await obj.list_models()).models == ["m"]
+
+
+async def test_unsafe_destinations():
+    async with adapter(
+        lambda req: pytest.fail("unsafe dispatch"), base="https://mixed.example"
+    ) as (obj, request):
+        with pytest.raises(AppError) as e:
+            await obj.complete_chat(request)
+        assert e.value.code == E.E_AUTH_FORBIDDEN
+    async with adapter(
+        lambda req: httpx.Response(302, headers={"Location": "https://other.example"})
+    ) as (obj, request):
+        with pytest.raises(AppError) as e:
+            await obj.complete_chat(request)
+        assert e.value.code == E.E_AUTH_FORBIDDEN
+    async with adapter(
+        lambda req: httpx.Response(200, json={"data": [], "next": "https://other.example/models"})
+    ) as (obj, _):
+        with pytest.raises(AppError) as e:
+            await obj.list_models()
+        assert e.value.code == E.E_AUTH_FORBIDDEN
+
+
+async def test_proxy_and_revision_drain():
+    calls = []
+
+    def factory(url):
+        def fail(req):
+            calls.append(url)
+            raise httpx.ConnectError("offline")
+
+        return httpx.MockTransport(fail)
+
+    async def missing():
+        return None
+
+    pool = HttpPool(Config(), offline_resolve, transport_factory=factory, proxy_resolver=missing)
+    proxy = Proxy(mode="manual", url="socks5://127.0.0.1:8080")
+    p = provider()
+    async with pool.lease(p, 1, proxy) as old:
+        async with pool.lease(p, 1, proxy) as same:
+            assert old is same
+        async with pool.lease(p, 2, proxy) as new:
+            assert old.draining and not old.client.is_closed
+            with pytest.raises(AppError) as e:
+                async with new.request("GET", p.base_url + "/models", 60):
+                    pytest.fail("unexpected")
+            assert e.value.code == E.E_NETWORK_PROXY_ERROR
+    assert old.client.is_closed
+    with pytest.raises(AppError) as e:
+        async with pool.lease(p, 3, Proxy(mode="system")):
+            pytest.fail("unexpected")
+    assert e.value.code == E.E_NETWORK_PROXY_ERROR and calls == [proxy.url]
+    await pool.aclose()
+
+    class Stream:
+        async def start_tls(self, ctx, name, timeout):
+            calls.append(name)
+            return self
+
+    first = TunnelStream(Stream(), "provider.example", True)
+    second = await first.start_tls(None, "proxy.example")
+    await second.start_tls(None, "8.8.8.8")
+    assert calls[-2:] == ["proxy.example", "provider.example"]
+
+
+async def test_limits_and_quota():
+    clock = FakeClock()
+    uid = str(uuid4())
+    h = {"date": "Thu, 01 Jan 1970 00:00:00 GMT", "retry-after": "Thu, 01 Jan 1970 00:00:03 GMT"}
+    assert (
+        retry_after(h, clock.now()) == 3000
+        and retry_after({"retry-after": "2"}, clock.now()) == 2000
+    )
+    waits = []
+    notifications = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        clock.tick += seconds
+
+    async def notify(warning):
+        notifications.append(warning.retry_after_ms)
+
+    limits = Limits(clock, sleep, lambda: 0)
+
+    async def fail():
+        raise upstream_error(429, {"error": {"message": "weekly quota"}}, {}, uid, clock)
+
+    with pytest.raises(AppError) as err:
+        await limits.execute((uid, None), Settings(), fail, notify=notify)
+    assert (
+        err.value.quota_scope == QuotaScope.window
+        and waits == [1, 2, 4]
+        and notifications == [1000, 2000, 4000]
+    )
+
+    async def hard():
+        raise upstream_error(429, {"error": {"code": "weekly_limit_exceeded"}}, {}, uid, clock)
+
+    fallback = Route(provider_id=str(uuid4()), model_id="alt")
+    with pytest.raises(AppError) as err:
+        await limits.execute((uid, "new-ref"), Settings(), hard, fallback=fallback)
+    assert (
+        err.value.quota_scope == QuotaScope.weekly
+        and err.value.details.fallback_model_id == "alt"
+        and len(waits) == 3
+    )
+
+    async def success():
+        return 1
+
+    for _ in range(6):
+        await limits.execute((uid, "bucket"), Settings(), success)
+    assert waits[-1] == 0.5
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+async def test_numeric_connect_preserves_tls_and_host(monkeypatch, scheme):
+    # Exercise httpcore's real CONNECT implementation, mocking only its socket.
+    names = []
+    writes = []
+    replies = iter(
+        [
+            b"HTTP/1.1 200 Connection Established\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}",
+        ]
+    )
+
+    class Socket(httpcore.AsyncNetworkStream):
+        async def read(self, max_bytes, timeout=None):
+            return next(replies)
+
+        async def write(self, buffer, timeout=None):
+            writes.append(buffer)
+
+        async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+            assert ssl_context.check_hostname
+            names.append(server_hostname)
+            return self
+
+        async def aclose(self):
+            pass
+
+        def get_extra_info(self, info):
+            return None
+
+    async def connect(self, host, port, **kwargs):
+        assert (host, port) == ("127.0.0.1", 8118)
+        return Socket()
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect)
+    pool = HttpPool(Config(), offline_resolve)
+    p = provider()
+    async with (
+        pool.lease(p, 1, Proxy(mode="manual", url=f"{scheme}://localhost:8118")) as lease,
+        lease.request("GET", p.base_url + "/models", 30) as response,
+    ):
+        assert await response.aread() == b"{}"
+    await pool.aclose()
+    assert b"CONNECT 8.8.8.8:443 HTTP/1.1" in b"".join(writes)
+    assert b"host: llm.example" in b"".join(writes).lower()
+    assert names == (["localhost", "llm.example"] if scheme == "https" else ["llm.example"])
+
+
+async def test_retry_after_shared_window():
+    clock = FakeClock()
+
+    async def no_wait(delay):
+        pytest.fail("auto_wait disabled")
+
+    calls = []
+    uid = str(uuid4())
+
+    async def attempt():
+        calls.append(True)
+        raise upstream_error(
+            429, {"error": {"type": "rate_limit_error"}}, {"Retry-After": "8"}, uid, clock
+        )
+
+    limits = Limits(clock, no_wait, lambda: 0)
+    for _ in range(2):
+        with pytest.raises(AppError) as exc:
+            await limits.execute((uid, "v1"), Settings(auto_wait=False), attempt)
+        assert exc.value.retry_after_ms == 8000
+    assert len(calls) == 1
+    assert (
+        upstream_error(429, {"error": {"code": "insufficient_balance"}}, {}, uid, clock).quota_scope
+        == QuotaScope.billing
+    )
+
+
+async def test_pagination_and_maximum_pages():
+    calls = []
+
+    def mock(req):
+        if calls:
+            assert req.url.params["after"] == str(len(calls))
+        calls.append(req.url)
+        return httpx.Response(200, json={"has_more": True, "data": [{"id": str(len(calls))}]})
+
+    async with adapter(mock) as (obj, _):
+        assert len((await obj.list_models()).models) == len(calls) == 20

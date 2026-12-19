@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import idna
 
-from app.core.errors import invalid
+from app.core.errors import AppError, ErrorCode, invalid
 
 
 def address(host):
@@ -76,7 +76,7 @@ async def resolve(host, port):
     return {record[4][0] for record in records}
 
 
-async def check_endpoint(url, local, config, resolver=resolve, *, proxy=False):
+async def check_endpoint(url, local, config, resolver=resolve, *, proxy=False, connecting=False):
     p = urlsplit(url)
     host = p.hostname
     port = p.port or {"http": 80, "https": 443, "socks5": 1080}[p.scheme]
@@ -84,7 +84,14 @@ async def check_endpoint(url, local, config, resolver=resolve, *, proxy=False):
     try:
         async with asyncio.timeout(5):
             addresses = {host} if address(host) else await resolver(host, port)
-    except OSError:
+    except OSError as exc:
+        if connecting:
+            code = (
+                ErrorCode.E_NETWORK_TIMEOUT
+                if isinstance(exc, TimeoutError)
+                else ErrorCode.E_NETWORK_UNREACHABLE
+            )
+            raise AppError(ErrorCode.E_NETWORK_PROXY_ERROR if proxy else code) from None
         raise invalid(field) from None
     if not addresses:
         raise invalid(field)
