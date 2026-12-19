@@ -116,6 +116,33 @@ void main() {
     },
   );
 
+  test(
+    'additional arguments are prefixed before sidecar protocol flags',
+    () async {
+      final backend = FakeBackend()..onStart = (process, _) => process.ready();
+      final supervisor = SidecarSupervisor(
+        backend: backend,
+        executable: 'python',
+        additionalArguments: const ['-m', 'app.main'],
+        autoRestart: false,
+        healthCheck: (_, _) async => healthy(),
+      );
+      await supervisor.start();
+      expect(backend.arguments.single.take(2), ['-m', 'app.main']);
+      expect(backend.arguments.single.sublist(2), [
+        '--mode',
+        'sidecar',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        '0',
+        '--parent-pid',
+        '$pid',
+        '--token-stdin',
+      ]);
+    },
+  );
+
   test('ready beacon rejects mismatched PID and version fields', () {
     final line = jsonEncode({
       'event': 'ready',

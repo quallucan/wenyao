@@ -101,6 +101,7 @@ class ApiClient {
       '/translate/word',
       DoneResponse.fromJson,
       body: request.toJson(),
+      options: context.options(receiveTimeout: const Duration(seconds: 620)),
     );
   }
 
@@ -111,23 +112,30 @@ class ApiClient {
       '/translate/text',
       DoneResponse.fromJson,
       body: request.toJson(),
+      options: context.options(receiveTimeout: const Duration(seconds: 620)),
     );
   }
 
   Stream<SseEvent> streamWord(
     WordRequest request, {
     CancelToken? cancelToken,
-  }) => SseClient(
-    dio: dio,
-    context: context,
-  ).post('/translate/word', request.toJson(), cancelToken: cancelToken);
+    String? requestId,
+  }) => SseClient(dio: dio, context: context).post(
+    '/translate/word',
+    request.toJson(),
+    cancelToken: cancelToken,
+    requestId: requestId,
+  );
   Stream<SseEvent> streamText(
     TextRequest request, {
     CancelToken? cancelToken,
-  }) => SseClient(
-    dio: dio,
-    context: context,
-  ).post('/translate/text', request.toJson(), cancelToken: cancelToken);
+    String? requestId,
+  }) => SseClient(dio: dio, context: context).post(
+    '/translate/text',
+    request.toJson(),
+    cancelToken: cancelToken,
+    requestId: requestId,
+  );
   Future<AcceptedResponse> cancelTranslation(String requestId) => _json(
     'POST',
     '/translate/cancel/$requestId',
@@ -150,6 +158,7 @@ class ApiClient {
       DocumentOverview.fromJson,
       body: localFile?.toJson() ?? multipart,
       success: const {201},
+      options: context.options(receiveTimeout: const Duration(seconds: 150)),
     );
   }
 
@@ -243,6 +252,7 @@ class ApiClient {
     body: request.toJson(),
     options: context.options(
       responseType: ResponseType.stream,
+      receiveTimeout: const Duration(seconds: 120),
       headers: {'Accept': 'application/pdf, text/markdown, application/json'},
     ),
   );
@@ -281,6 +291,7 @@ class ApiClient {
     '/providers/$providerId/test',
     DiagnosticResponse.fromJson,
     body: request.toJson(),
+    options: context.options(receiveTimeout: const Duration(seconds: 620)),
   );
   Future<ModelsResponse> providerModels(String providerId) =>
       _json('GET', '/providers/$providerId/models', ModelsResponse.fromJson);
@@ -320,14 +331,23 @@ class ApiClient {
     );
   }
 
-  Future<GlossaryDto> updateGlossary(String glossaryId, GlossaryWrite write) =>
-      _json(
-        'PUT',
-        '/glossaries',
-        GlossaryDto.fromJson,
-        query: {'glossary_id': glossaryId},
-        body: write.toJson(),
-      );
+  Future<GlossaryDto> updateGlossary(
+    String glossaryId, {
+    GlossaryWrite? write,
+    FormData? csv,
+  }) {
+    if ((write == null) == (csv == null)) {
+      throw ArgumentError('Supply exactly one glossary update source');
+    }
+    return _json(
+      'PUT',
+      '/glossaries',
+      GlossaryDto.fromJson,
+      query: {'glossary_id': glossaryId},
+      body: write?.toJson() ?? csv,
+    );
+  }
+
   Future<void> deleteGlossary(String glossaryId) =>
       _empty('DELETE', '/glossaries', query: {'glossary_id': glossaryId});
 

@@ -29,7 +29,7 @@ final class GlossaryController extends Notifier<List<GlossaryDto>> {
   }
 
   Future<GlossaryDto> update(String id, GlossaryWrite write) async {
-    final result = await _client.updateGlossary(id, write);
+    final result = await _client.updateGlossary(id, write: write);
     await load();
     return result;
   }

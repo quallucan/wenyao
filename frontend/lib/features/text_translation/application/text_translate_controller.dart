@@ -135,8 +135,10 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
     final route =
         state.route ??
         ref.read(sessionControllerProvider.notifier).routeFor(TaskType.text);
+    final requestId = client.context.newRequestId();
     state = state.copyWith(
       status: TranslationRunStatus.submitting,
+      requestId: requestId,
       rawText: '',
       authoritativeText: '',
       error: null,
@@ -160,6 +162,7 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
           modelId: route?.modelId,
         ),
         cancelToken: token,
+        requestId: requestId,
       )) {
         switch (event) {
           case MetaSseEvent():

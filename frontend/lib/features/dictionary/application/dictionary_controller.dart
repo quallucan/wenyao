@@ -109,8 +109,10 @@ final class DictionaryController extends Notifier<DictionaryState> {
         state.route ??
         ref.read(sessionControllerProvider.notifier).routeFor(TaskType.word);
     _parser.reset();
+    final requestId = client.context.newRequestId();
     state = state.copyWith(
       status: TranslationRunStatus.submitting,
+      requestId: requestId,
       result: _parser.result,
       error: null,
       historyId: null,
@@ -131,6 +133,7 @@ final class DictionaryController extends Notifier<DictionaryState> {
           modelId: route?.modelId,
         ),
         cancelToken: token,
+        requestId: requestId,
       )) {
         switch (event) {
           case MetaSseEvent():

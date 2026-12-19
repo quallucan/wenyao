@@ -85,6 +85,17 @@ ChunkStatusSseEvent statusEvent(String runId) => ChunkStatusSseEvent(
   eventId: '$runId:3',
   sequence: 3,
 );
+ErrorSseEvent errorEvent(String runId) => ErrorSseEvent(
+  ApiErrorDto(
+    code: ApiErrorCode.E_NETWORK_TIMEOUT,
+    message: 'timeout',
+    retryable: true,
+    requestId: runId,
+  ),
+  eventId: '$runId:2',
+  sequence: 2,
+);
+
 DoneSseEvent doneEvent(String runId, String text) => DoneSseEvent(
   DoneResponse(
     requestId: runId,
@@ -207,6 +218,83 @@ void main() {
     );
     expect(File('${temp.path}/translation.md').readAsStringSync(), '# 译文\n');
   });
+
+  test(
+    'retry error reloads authoritative Detail and restores previous chunk',
+    () async {
+      when(() => api.startDocument(doc, any())).thenAnswer(
+        (_) async => const DocumentControlResponse(
+          docId: doc,
+          runId: run,
+          status: JobState.running,
+        ),
+      );
+      var detailCalls = 0;
+      when(() => api.documentDetail(doc)).thenAnswer((_) async {
+        detailCalls++;
+        if (detailCalls == 1) return detail();
+        return detail(
+          status: JobState.failed,
+          runId: retryRun,
+          translated: 'authoritative old',
+        );
+      });
+      when(
+        () => api.streamDocument(
+          doc,
+          runId: any(named: 'runId'),
+          lastEventId: any(named: 'lastEventId'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) => Stream.fromIterable([
+          metaEvent(run),
+          deltaEvent(run, 'committed'),
+          statusEvent(run),
+          doneEvent(run, 'committed'),
+        ]),
+      );
+      when(() => api.retryChunk(doc, chunk, any())).thenAnswer(
+        (_) async => const DocumentControlResponse(
+          docId: doc,
+          runId: retryRun,
+          status: JobState.running,
+        ),
+      );
+      final container = testContainer(readySession(client: api));
+      final controller = container.read(
+        documentJobControllerProvider(doc).notifier,
+      )..setOverview(detail(status: JobState.ready));
+      await controller.start();
+      when(
+        () => api.streamDocument(
+          doc,
+          runId: any(named: 'runId'),
+          lastEventId: any(named: 'lastEventId'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) => Stream.fromIterable([metaEvent(retryRun), errorEvent(retryRun)]),
+      );
+      await controller.retryChunk(0);
+      expect(detailCalls, 2);
+      expect(
+        container
+            .read(documentJobControllerProvider(doc))
+            .slotState
+            .slots[0]
+            ?.displayText,
+        'authoritative old',
+      );
+      expect(
+        container
+            .read(documentJobControllerProvider(doc))
+            .slotState
+            .retryPreview,
+        isNull,
+      );
+    },
+  );
 
   test(
     '410 resynchronizes Detail snapshot before continuing GET stream',

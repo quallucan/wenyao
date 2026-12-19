@@ -48,10 +48,12 @@ final class RequestContext {
     String? requestId,
     ResponseType? responseType,
     Map<String, Object?>? headers,
+    Duration? receiveTimeout,
   }) {
     final id = requestId ?? newRequestId();
     return Options(
       responseType: responseType,
+      receiveTimeout: receiveTimeout,
       headers: <String, Object?>{
         ...authenticationHeaders(),
         'X-Request-Id': id,

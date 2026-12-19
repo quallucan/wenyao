@@ -165,6 +165,9 @@ class SessionController extends Notifier<SessionState> {
       resolved.arguments,
     );
     _supervisor = supervisor;
+    supervisor
+      ..onSessionRestarted = _handleSidecarRestarted
+      ..onRecoveryFailed = _handleSidecarRecoveryFailed;
     final session = await supervisor.start();
     final client = _dependencies.clientFactory(
       context: RequestContext(
@@ -181,6 +184,50 @@ class SessionController extends Notifier<SessionState> {
     );
   }
 
+  Future<void> _handleSidecarRestarted(SidecarSession session) async {
+    final supervisor = _supervisor;
+    if (supervisor == null ||
+        supervisor.session?.generation != session.generation)
+      return;
+    state = state.copyWith(status: SessionStatus.recovering);
+    await ref.read(subscriptionRegistryProvider.notifier).abortAll();
+    final oldClient = _client;
+    final client = _dependencies.clientFactory(
+      context: RequestContext(
+        baseUri: session.baseUri.resolve('/api/v1'),
+        mode: BackendMode.sidecar,
+        sessionToken: session.token,
+      ),
+    );
+    _client = client;
+    if (oldClient != null) await oldClient.close();
+    try {
+      await _loadCritical(
+        client,
+        supervisor: supervisor,
+        trustDomain: 'sidecar:local',
+      );
+      final documents = await client.listDocuments(limit: 100);
+      state = state.copyWith(
+        documents: documents.items,
+        notices: [...state.notices, 'Sidecar 已恢复，后端任务已转为 paused；请显式恢复。'],
+      );
+    } catch (error) {
+      await _handleSidecarRecoveryFailed(error);
+    }
+  }
+
+  Future<void> _handleSidecarRecoveryFailed(Object error) async {
+    final client = _client;
+    _client = null;
+    if (client != null) await client.close();
+    state = SessionState(
+      status: SessionStatus.failed,
+      diagnostic: ClientLogSink.redact(error.toString()),
+      trustDomainKey: state.trustDomainKey,
+    );
+  }
+
   Future<void> _startRemote(ClientBootstrap bootstrap) async {
     final root = Uri.tryParse(bootstrap.remoteUrl ?? '');
     if (root == null || root.scheme != 'https' || root.host.isEmpty) {
@@ -192,7 +239,7 @@ class SessionController extends Notifier<SessionState> {
       throw StateError('Remote Bearer credential is unavailable');
     final client = _dependencies.clientFactory(
       context: RequestContext(
-        baseUri: root.resolve('/api/v1'),
+        baseUri: remoteApiBase(root),
         mode: BackendMode.remote,
         bearerToken: token,
       ),
@@ -256,6 +303,20 @@ class SessionController extends Notifier<SessionState> {
           (results[1] as PageResponse<DocumentSummary>?)?.items ??
           state.documents,
       notices: [...state.notices, ...notices],
+    );
+  }
+
+  static Uri remoteApiBase(Uri root) {
+    final normalized = root.path.endsWith('/')
+        ? root.path.substring(0, root.path.length - 1)
+        : root.path;
+    if (normalized.endsWith('/api/v1')) {
+      return root.replace(path: '$normalized/', query: null, fragment: null);
+    }
+    return root.replace(
+      path: '$normalized/api/v1/',
+      query: null,
+      fragment: null,
     );
   }
 

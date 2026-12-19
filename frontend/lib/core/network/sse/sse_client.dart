@@ -23,16 +23,20 @@ final class SseClient {
     String path,
     Json body, {
     CancelToken? cancelToken,
+    String? requestId,
   }) async* {
     final response = await _open(
       'POST',
       path,
       body: body,
       cancelToken: cancelToken,
+      requestId: requestId,
     );
     yield* _consume(
       response,
-      SseEventParser(expectedRunId: RequestContext.traceId(response)),
+      SseEventParser(
+        expectedRunId: requestId ?? RequestContext.traceId(response),
+      ),
     );
   }
 
@@ -66,6 +70,7 @@ final class SseClient {
     Map<String, dynamic>? query,
     Map<String, Object?>? headers,
     CancelToken? cancelToken,
+    String? requestId,
   }) async {
     final response = await dio.request<ResponseBody>(
       path,
@@ -75,6 +80,8 @@ final class SseClient {
       options: context
           .options(
             responseType: ResponseType.stream,
+            receiveTimeout: Duration.zero,
+            requestId: requestId,
             headers: {'Accept': 'text/event-stream', ...?headers},
           )
           .copyWith(method: method),

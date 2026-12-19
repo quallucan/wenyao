@@ -35,6 +35,7 @@ void main() {
       ),
     );
     registerFallbackValue(const GlossaryWrite(name: 'fallback', terms: []));
+    registerFallbackValue(const ProviderTestRequest('fallback'));
   });
 
   test('five-slot route validation requires complete provider/model pairs and distinct fallback', () {
@@ -148,7 +149,8 @@ void main() {
     );
     when(() => api.createGlossary(write: any(named: 'write')))
         .thenAnswer((_) async => dto);
-    when(() => api.updateGlossary('g1', write)).thenAnswer((_) async => dto);
+    when(() => api.updateGlossary('g1', write: write))
+        .thenAnswer((_) async => dto);
     when(() => api.deleteGlossary('g1')).thenAnswer((_) async {});
     when(() => api.glossaries()).thenAnswer((_) async => [dto]);
     final container = testContainer(readySession(client: api));
@@ -157,7 +159,51 @@ void main() {
     await controller.update('g1', write);
     await controller.delete('g1');
     verify(() => api.createGlossary(write: any(named: 'write'))).called(1);
-    verify(() => api.updateGlossary('g1', write)).called(1);
+    verify(() => api.updateGlossary('g1', write: write)).called(1);
     verify(() => api.deleteGlossary('g1')).called(1);
   });
+
+  test(
+    'provider diagnostics and discovered models are isolated by provider id',
+    () async {
+      final api = MockApiClient();
+      final p1 = provider(id: 'p1', model: 'm1');
+      final p2 = provider(id: 'p2', model: 'm2');
+      for (final item in [p1, p2]) {
+        when(() => api.testProvider(item.providerId, any())).thenAnswer(
+          (_) async => DiagnosticResponse(
+            ok: true,
+            modelId: item.models.single.modelId,
+            latencyMs: item.providerId == 'p1' ? 101 : 202,
+            ttftMs: 50,
+            stream: true,
+          ),
+        );
+        when(() => api.providerModels(item.providerId)).thenAnswer(
+          (_) async => ModelsResponse(
+            items: [
+              ModelItem(
+                modelId: item.models.single.modelId,
+                origin: ModelOrigin.both,
+              ),
+            ],
+            warnings: const [],
+          ),
+        );
+      }
+      final container = testContainer(
+        readySession(client: api, providers: [p1, p2]),
+      );
+      final controller = container.read(providersControllerProvider.notifier);
+      await controller.testProvider(p1, 'm1');
+      await controller.testProvider(p2, 'm2');
+      await controller.fetchModels(p1);
+      await controller.fetchModels(p2);
+      final state = container.read(providersControllerProvider);
+      expect(state.diagnosticsByProvider['p1']?.latencyMs, 101);
+      expect(state.diagnosticsByProvider['p2']?.latencyMs, 202);
+      expect(state.modelsByProvider['p1']?.items.single.modelId, 'm1');
+      expect(state.modelsByProvider['p2']?.items.single.modelId, 'm2');
+    },
+  );
 }

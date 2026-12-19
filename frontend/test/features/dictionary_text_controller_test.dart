@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
+import 'package:ai_translator/core/network/request_context.dart';
 import 'package:ai_translator/features/dictionary/application/dictionary_controller.dart';
 import 'package:ai_translator/features/dictionary/domain/dictionary_stream_parser.dart';
 import 'package:ai_translator/features/text_translation/application/text_translate_controller.dart';
@@ -61,14 +62,27 @@ void main() {
     registerFallbackValue(const WordRequest(query: 'word'));
     registerFallbackValue(const TextRequest(query: 'text'));
   });
-  setUp(() => api = MockApiClient());
+  setUp(() {
+    api = MockApiClient();
+    when(() => api.context).thenReturn(
+      RequestContext(
+        baseUri: Uri.parse('http://127.0.0.1:1/api/v1'),
+        mode: BackendMode.sidecar,
+        sessionToken: 'a' * 64,
+      ),
+    );
+  });
 
   test(
     'Dictionary streams A1, pins via PATCH, and never auto-retries POST',
     () async {
       const a1 = '【英语】spin\n/spɪn/\n\n**释义**：\n1. （名词） 自旋\n2. （动词） 旋转';
       when(
-        () => api.streamWord(any(), cancelToken: any(named: 'cancelToken')),
+        () => api.streamWord(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          requestId: any(named: 'requestId'),
+        ),
       ).thenAnswer(
         (_) =>
             Stream.fromIterable([meta(TaskType.word), delta(a1, 2), done(a1)]),
@@ -86,7 +100,11 @@ void main() {
       await controller.pin(true);
       expect(container.read(dictionaryControllerProvider).isPinned, isTrue);
       verify(
-        () => api.streamWord(any(), cancelToken: any(named: 'cancelToken')),
+        () => api.streamWord(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          requestId: any(named: 'requestId'),
+        ),
       ).called(1);
       verify(() => api.setHistoryPinned(history, true)).called(1);
     },
@@ -99,7 +117,11 @@ void main() {
           '量子纠缠 -> 【英语】\n\n**可能的翻译**：\n1. entanglement（名词）\n'
           '  - 发音：/ipa/\n  - 使用场景：（科研）\n  - 例句：（Example.）';
       when(
-        () => api.streamWord(any(), cancelToken: any(named: 'cancelToken')),
+        () => api.streamWord(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          requestId: any(named: 'requestId'),
+        ),
       ).thenAnswer(
         (_) =>
             Stream.fromIterable([meta(TaskType.word), delta(a2, 2), done(a2)]),
@@ -114,14 +136,19 @@ void main() {
       );
 
       const invalid = '无法翻译：无意义符号 😀\n完整保留';
-      when(() => api.streamWord(any(), cancelToken: any(named: 'cancelToken')))
-          .thenAnswer(
-            (_) => Stream.fromIterable([
-              meta(TaskType.word),
-              delta(invalid, 2),
-              done(invalid),
-            ]),
-          );
+      when(
+        () => api.streamWord(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          requestId: any(named: 'requestId'),
+        ),
+      ).thenAnswer(
+        (_) => Stream.fromIterable([
+          meta(TaskType.word),
+          delta(invalid, 2),
+          done(invalid),
+        ]),
+      );
       await controller.submit();
       final fallback = container.read(dictionaryControllerProvider).result!;
       expect(fallback.kind, DictionaryViewKind.markdownFallback);
@@ -129,43 +156,84 @@ void main() {
     },
   );
 
-  test(
-    'Dictionary cancel uses original request id and remains cancelled',
-    () async {
-      final stream = StreamController<SseEvent>();
-      when(() => api.streamWord(any(), cancelToken: any(named: 'cancelToken')))
-          .thenAnswer((_) => stream.stream);
-      when(() => api.cancelTranslation(run))
-          .thenAnswer((_) async => const AcceptedResponse());
-      final container = testContainer(readySession(client: api));
-      final controller = container.read(dictionaryControllerProvider.notifier)
-        ..updateQuery('spin');
-      final pending = controller.submit();
-      stream.add(meta(TaskType.word));
-      await Future<void>.delayed(Duration.zero);
-      await controller.cancel();
-      await stream.close();
-      await pending;
-      expect(
-        container.read(dictionaryControllerProvider).status,
-        TranslationRunStatus.cancelled,
-      );
-      verify(() => api.cancelTranslation(run)).called(1);
-    },
-  );
+  test('Dictionary cancel before meta uses pre-generated request id', () async {
+    final stream = StreamController<SseEvent>();
+    String? openedRequestId;
+    when(
+      () => api.streamWord(
+        any(),
+        cancelToken: any(named: 'cancelToken'),
+        requestId: any(named: 'requestId'),
+      ),
+    ).thenAnswer((invocation) {
+      openedRequestId = invocation.namedArguments[#requestId] as String?;
+      return stream.stream;
+    });
+    when(() => api.cancelTranslation(any()))
+        .thenAnswer((_) async => const AcceptedResponse());
+    final container = testContainer(readySession(client: api));
+    final controller = container.read(dictionaryControllerProvider.notifier)
+      ..updateQuery('spin');
+    final pending = controller.submit();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      container.read(dictionaryControllerProvider).status,
+      TranslationRunStatus.submitting,
+    );
+    expect(openedRequestId, isNotNull);
+    await controller.cancel();
+    await stream.close();
+    await pending;
+    expect(
+      container.read(dictionaryControllerProvider).status,
+      TranslationRunStatus.cancelled,
+    );
+    verify(() => api.cancelTranslation(openedRequestId!)).called(1);
+  });
+
+  test('Text cancel before meta also uses pre-generated request id', () async {
+    final stream = StreamController<SseEvent>();
+    String? openedRequestId;
+    when(
+      () => api.streamText(
+        any(),
+        cancelToken: any(named: 'cancelToken'),
+        requestId: any(named: 'requestId'),
+      ),
+    ).thenAnswer((invocation) {
+      openedRequestId = invocation.namedArguments[#requestId] as String?;
+      return stream.stream;
+    });
+    when(() => api.cancelTranslation(any()))
+        .thenAnswer((_) async => const AcceptedResponse());
+    final container = testContainer(readySession(client: api));
+    final controller = container.read(textTranslateControllerProvider.notifier)
+      ..updateQuery('测试');
+    final pending = controller.submit();
+    await Future<void>.delayed(Duration.zero);
+    await controller.cancel();
+    await stream.close();
+    await pending;
+    verify(() => api.cancelTranslation(openedRequestId!)).called(1);
+  });
 
   test(
     'Text Rule B copy body strips only valid prefix and one ASCII space',
     () async {
       const result = '【英语】  translated\n\n注：保留';
-      when(() => api.streamText(any(), cancelToken: any(named: 'cancelToken')))
-          .thenAnswer(
-            (_) => Stream.fromIterable([
-              meta(TaskType.text),
-              delta(result, 2),
-              done(result),
-            ]),
-          );
+      when(
+        () => api.streamText(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          requestId: any(named: 'requestId'),
+        ),
+      ).thenAnswer(
+        (_) => Stream.fromIterable([
+          meta(TaskType.text),
+          delta(result, 2),
+          done(result),
+        ]),
+      );
       final container = testContainer(readySession(client: api));
       final controller = container.read(
         textTranslateControllerProvider.notifier,

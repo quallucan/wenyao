@@ -136,23 +136,23 @@ final class ProvidersEditState {
   const ProvidersEditState({
     this.status = EditStatus.idle,
     this.error,
-    this.diagnostic,
-    this.models,
+    this.diagnosticsByProvider = const {},
+    this.modelsByProvider = const {},
   });
   final EditStatus status;
   final String? error;
-  final DiagnosticResponse? diagnostic;
-  final ModelsResponse? models;
+  final Map<String, DiagnosticResponse> diagnosticsByProvider;
+  final Map<String, ModelsResponse> modelsByProvider;
   ProvidersEditState copyWith({
     EditStatus? status,
     String? error,
-    DiagnosticResponse? diagnostic,
-    ModelsResponse? models,
+    Map<String, DiagnosticResponse>? diagnosticsByProvider,
+    Map<String, ModelsResponse>? modelsByProvider,
   }) => ProvidersEditState(
     status: status ?? this.status,
     error: error,
-    diagnostic: diagnostic ?? this.diagnostic,
-    models: models ?? this.models,
+    diagnosticsByProvider: diagnosticsByProvider ?? this.diagnosticsByProvider,
+    modelsByProvider: modelsByProvider ?? this.modelsByProvider,
   );
 }
 
@@ -194,7 +194,13 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
         provider.providerId,
         ProviderTestRequest(modelId),
       );
-      state = state.copyWith(status: EditStatus.saved, diagnostic: diagnostic);
+      state = state.copyWith(
+        status: EditStatus.saved,
+        diagnosticsByProvider: {
+          ...state.diagnosticsByProvider,
+          provider.providerId: diagnostic,
+        },
+      );
     } catch (error) {
       state = state.copyWith(status: EditStatus.error, error: error.toString());
     }
@@ -203,7 +209,13 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
   Future<void> fetchModels(ProviderDto provider) async {
     try {
       final models = await _client.providerModels(provider.providerId);
-      state = state.copyWith(status: EditStatus.saved, models: models);
+      state = state.copyWith(
+        status: EditStatus.saved,
+        modelsByProvider: {
+          ...state.modelsByProvider,
+          provider.providerId: models,
+        },
+      );
     } catch (error) {
       state = state.copyWith(status: EditStatus.error, error: error.toString());
     }

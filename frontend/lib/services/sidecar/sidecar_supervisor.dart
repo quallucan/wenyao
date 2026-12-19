@@ -29,6 +29,10 @@ final class SidecarSession {
 
 typedef SidecarHealthCheck = Future<Health> Function(Uri baseUri, String token);
 typedef SidecarShutdown = Future<void> Function(Uri baseUri, String token);
+typedef SidecarSessionRestarted = FutureOr<void> Function(
+  SidecarSession session,
+);
+typedef SidecarRecoveryFailed = FutureOr<void> Function(Object error);
 
 final class SidecarSupervisor {
   SidecarSupervisor({
@@ -40,6 +44,8 @@ final class SidecarSupervisor {
     Future<void> Function(Duration delay)? delay,
     this.autoRestart = true,
     this.additionalArguments = const [],
+    this.onSessionRestarted,
+    this.onRecoveryFailed,
   }) : _healthCheck = healthCheck ?? _defaultHealth,
        _shutdown = shutdown ?? _defaultShutdown,
        _delay = delay ?? ((value) => Future<void>.delayed(value));
@@ -52,6 +58,8 @@ final class SidecarSupervisor {
   final Future<void> Function(Duration) _delay;
   final bool autoRestart;
   final List<String> additionalArguments;
+  SidecarSessionRestarted? onSessionRestarted;
+  SidecarRecoveryFailed? onRecoveryFailed;
   static const backoff = <Duration>[
     Duration(seconds: 1),
     Duration(seconds: 2),
@@ -88,6 +96,7 @@ final class SidecarSupervisor {
     try {
       process = await backend
           .start(executable, [
+            ...additionalArguments,
             '--mode',
             'sidecar',
             '--host',
@@ -97,7 +106,6 @@ final class SidecarSupervisor {
             '--parent-pid',
             '$pid',
             '--token-stdin',
-            ...additionalArguments,
           ])
           .timeout(_remaining(stopwatch));
       if (currentGeneration != _generation)
@@ -177,9 +185,10 @@ final class SidecarSupervisor {
       return;
     }
     try {
-      await startWithRecovery();
-    } on Object {
-      // Failed state and redacted diagnostics remain available to the UI.
+      final session = await startWithRecovery();
+      await onSessionRestarted?.call(session);
+    } on Object catch (error) {
+      await onRecoveryFailed?.call(error);
     }
   }
 

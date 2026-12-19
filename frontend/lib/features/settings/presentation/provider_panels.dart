@@ -74,14 +74,16 @@ final class ProvidersPanel extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (state.diagnostic != null)
+                if (state.diagnosticsByProvider[provider.providerId] != null)
                   Text(
-                    'ok=${state.diagnostic!.ok} · ${state.diagnostic!.latencyMs}ms · TTFT ${state.diagnostic!.ttftMs ?? '-'}ms',
+                    'ok=${state.diagnosticsByProvider[provider.providerId]!.ok} · ${state.diagnosticsByProvider[provider.providerId]!.latencyMs}ms · TTFT ${state.diagnosticsByProvider[provider.providerId]!.ttftMs ?? '-'}ms',
                   ),
-                if (state.models != null) ...[
-                  for (final model in state.models!.items)
+                if (state.modelsByProvider[provider.providerId] != null) ...[
+                  for (final model
+                      in state.modelsByProvider[provider.providerId]!.items)
                     Text('${model.modelId} · ${model.origin.name}'),
-                  for (final warning in state.models!.warnings)
+                  for (final warning
+                      in state.modelsByProvider[provider.providerId]!.warnings)
                     ErrorFeedbackBanner(
                       feedback: ErrorFeedbackMapper.fromWarning(warning.code),
                     ),

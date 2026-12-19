@@ -170,6 +170,7 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
               connection: DocumentConnection.idle,
             );
           case ErrorSseEvent():
+            final needsRetryRollback = _reducer.state.retryPreview != null;
             state = state.copyWith(
               slotState: _reducer.applyError(event, runId: runId),
               status: switch (event.error.code) {
@@ -180,6 +181,13 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
               error: event.error,
               connection: DocumentConnection.idle,
             );
+            if (needsRetryRollback) {
+              try {
+                await loadDetail();
+              } on Object {
+                // The in-memory rollback remains available if Detail is temporarily unavailable.
+              }
+            }
         }
       }
     } catch (error) {
