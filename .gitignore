@@ -17,7 +17,7 @@ tests/.env.live
 tests/.live_budget_state.json
 *.pem
 *.key
-secrets/
+/secrets/
 
 # Orchestration temp specs
 .orca-specs/
