@@ -309,7 +309,7 @@ class TypstExportEngine:
         end = time.monotonic() + 90
         if len(self.fonts.fonts) != 4:
             raise AppError(E.E_EXPORT_FONT_MISSING)
-        if not self.fonts.typst_available:
+        if not await self.fonts.verify_export_integrity():
             raise AppError(E.E_EXPORT_TYPST_FAILED)
         coverage = await asyncio.to_thread(lambda: self.fonts.coverage)
         if any(

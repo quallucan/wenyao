@@ -1,3 +1,5 @@
+import asyncio
+import hashlib
 import io
 import json
 import os
@@ -15,8 +17,9 @@ from conftest import BASE, ROOT, TOKEN, headers
 
 from app.core.config import Config
 from app.core.errors import AppError, ErrorCode
+from app.platform.fonts import FontRegistry
 from app.platform.network import check_endpoint, normalize
-from app.platform.paths import xdg
+from app.platform.paths import PlatformPaths, xdg
 from app.platform.supervisor import parse_args, read_token, validate_parent
 
 CLOUD = "https://api.deepseek.com/v1"
@@ -101,6 +104,58 @@ def test_resources(paths, monkeypatch):
     assert xdg("DATA", ".local/share") == Path.home() / ".local/share/ai-translator"
 
 
+def test_portable_selection(tmp_path, monkeypatch):
+    portable = tmp_path / "portable"
+    portable.mkdir()
+    for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / "user"))
+    monkeypatch.delenv("AI_TRANSLATOR_PORTABLE_DIR", raising=False)
+    default = PlatformPaths()
+    assert default.db.is_relative_to(tmp_path / "user")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(portable / "backend" / "sidecar.exe"))
+    assert PlatformPaths().db == default.db
+    (portable / "portable.flag").touch()
+    data = portable / "data"
+    paths = PlatformPaths()
+    assert paths.db == data / "db/app.db" and paths.db.parent.is_dir()
+    assert paths.config == data / "config.json"
+    assert paths.workspaces == data / "workspace" and paths.workspaces.is_dir()
+    assert paths.logs == data / "logs" and paths.logs.is_dir()
+    monkeypatch.setenv("AI_TRANSLATOR_PORTABLE_DIR", str(tmp_path / "override"))
+    assert PlatformPaths().db == tmp_path / "override/data/db/app.db"
+    assert PlatformPaths(tmp_path).db == tmp_path / "app.db"
+    monkeypatch.setattr(sys, "frozen", False)
+    assert PlatformPaths().db == tmp_path / "override/data/db/app.db"
+    for invalid in ("relative", "//server/share"):
+        monkeypatch.setenv("AI_TRANSLATOR_PORTABLE_DIR", invalid)
+        assert PlatformPaths().db == default.db
+
+
+def test_portable_read_only_falls_back(tmp_path, monkeypatch):
+    for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / "user"))
+    monkeypatch.delenv("AI_TRANSLATOR_PORTABLE_DIR", raising=False)
+    default = PlatformPaths()
+    monkeypatch.setenv("AI_TRANSLATOR_PORTABLE_DIR", str(tmp_path / "readonly"))
+
+    def deny_write(dir):
+        assert dir == tmp_path / "readonly/data"
+        raise PermissionError
+
+    monkeypatch.setattr("app.platform.paths.NamedTemporaryFile", deny_write)
+    actual = PlatformPaths()
+    assert vars(actual) == vars(default)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Win32 ACLs")
+def test_portable_reuses_existing_acls(tmp_path, monkeypatch):
+    monkeypatch.setenv("AI_TRANSLATOR_PORTABLE_DIR", str(tmp_path))
+    paths = PlatformPaths()
+    monkeypatch.setattr("win32security.SetNamedSecurityInfo", lambda *_: pytest.fail("ACL reset"))
+    assert PlatformPaths().db == paths.db
+
+
 def test_packaged_resources(paths, tmp_path, monkeypatch):
     root = tmp_path / "frozen"
     (root / "assets").mkdir(parents=True)
@@ -113,6 +168,52 @@ def test_packaged_resources(paths, tmp_path, monkeypatch):
     catalog.write_bytes(b"{}")
     with pytest.raises(ValueError, match="hash"):
         paths.resource("languages.json")
+
+
+async def test_deferred_export_integrity(paths, tmp_path, monkeypatch):
+    from app.export.typst import TypstExportEngine
+
+    root = tmp_path / "bundle"
+
+    # Generate a small frozen layout, without depending on provisioned fonts or Typst.
+    def locate(name, *, verify_hash):
+        assert not verify_hash
+        path = (root if name.startswith("tools/") else root / "assets") / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"asset")
+        path.chmod(0o700)
+        return path
+
+    with monkeypatch.context() as patch:
+        patch.setattr(paths, "resource", locate)
+        inventory = FontRegistry(paths).resources
+    locate("languages.json", verify_hash=False)
+    runpy.run_path(str(ROOT / "backend/packaging/resource_manifest.py"))["build"](root)
+    locate("unlisted", verify_hash=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(root), raising=False)
+    digest = hashlib.file_digest
+    hashed = []
+
+    def record(stream, algorithm):
+        hashed.append(Path(stream.name))
+        return digest(stream, algorithm)
+
+    monkeypatch.setattr(hashlib, "file_digest", record)
+    fonts = FontRegistry(paths)
+    assert fonts.typst_available and not hashed
+    with pytest.raises(ValueError, match="hash"):
+        paths.resource("unlisted", verify_hash=False)
+    (root / "manifest.json").unlink()  # parsed once, including across PlatformPaths instances
+    other = FontRegistry(PlatformPaths(tmp_path))
+    assert all(
+        await asyncio.gather(fonts.verify_export_integrity(), other.verify_export_integrity())
+    )
+    assert len(hashed) == len(inventory) and set(hashed) == set(inventory.values())
+    fonts.typst.write_bytes(b"tampered")
+    with pytest.raises(AppError) as exc:
+        await TypstExportEngine(fonts, tmp_path).render("", "", "", None, None, [])
+    assert exc.value.code == ErrorCode.E_EXPORT_TYPST_FAILED
+    assert not fonts.typst_available
 
 
 def test_token_and_arguments():
@@ -210,6 +311,7 @@ def test_sidecar(tmp_path, shutdown):
     env = os.environ.copy()
     for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
         env[name] = str(tmp_path)
+    env.pop("AI_TRANSLATOR_PORTABLE_DIR", None)
     frozen = shutdown == "frozen"
     if frozen:
         env.pop("PYTHONPATH", None)

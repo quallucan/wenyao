@@ -5,15 +5,42 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
-from alembic.runtime.migration import MigrationContext
-from alembic.script import ScriptDirectory
 from sqlalchemy import URL, event
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.errors import AppError, ErrorCode
 from app.platform.paths import ROOT
+
+# Keep in sync with the migration scripts (enforced by test_storage).
+SCHEMA_HEAD = "0001_initial"
+REQUIRED_TABLES = {
+    "providers",
+    "credential_cleanup",
+    "model_profiles",
+    "app_settings",
+    "glossaries",
+    "glossary_terms",
+    "translation_history",
+    "document_jobs",
+    "document_chunks",
+}
+
+
+def _current(path):
+    with closing(sqlite3.connect(path, timeout=3)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",) or db.execute(
+            "PRAGMA foreign_keys"
+        ).fetchone() != (1,):
+            raise RuntimeError("WAL and foreign keys required")
+        tables = {row[1]: row[5] for row in db.execute("PRAGMA main.table_list")}
+        if "alembic_version" not in tables or db.execute(
+            "SELECT version_num FROM alembic_version"
+        ).fetchmany(2) != [(SCHEMA_HEAD,)]:
+            return False
+        if not all(tables.get(table) for table in REQUIRED_TABLES):
+            raise RuntimeError("Incomplete STRICT schema")
+        return True
 
 
 def _private(path):
@@ -53,6 +80,8 @@ def _copy(source: Path, target: Path):
 
 
 def _config(connection):
+    from alembic.config import Config
+
     config = Config()
     migrations = Path(getattr(sys, "_MEIPASS", ROOT)) / "migrations"
     config.set_main_option("script_location", str(migrations).replace("%", "%%"))
@@ -61,6 +90,9 @@ def _config(connection):
 
 
 def _pending(connection):
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
     script = ScriptDirectory.from_config(_config(connection))
     current = MigrationContext.configure(connection).get_current_revision()
     if current is not None and not script.get_revision(current):
@@ -71,25 +103,16 @@ def _pending(connection):
 def _snapshot(connection):
     sql = connection.exec_driver_sql
     tables = {row.name for row in sql("PRAGMA table_list") if row.strict}
-    required = {
-        "providers",
-        "credential_cleanup",
-        "model_profiles",
-        "app_settings",
-        "glossaries",
-        "glossary_terms",
-        "translation_history",
-        "document_jobs",
-        "document_chunks",
-    }
-    if not required <= tables:
+    if not REQUIRED_TABLES <= tables:
         raise RuntimeError("Incomplete STRICT schema")
-    counts = {name: sql(f"SELECT count(*) FROM {name}").scalar_one() for name in required}
+    counts = {name: sql(f"SELECT count(*) FROM {name}").scalar_one() for name in REQUIRED_TABLES}
     checkpoints = sql("SELECT id,completed_chunks FROM document_jobs ORDER BY id").all()
     return counts, checkpoints
 
 
 def _upgrade(connection):
+    from alembic import command
+
     command.upgrade(_config(connection), "head")
     if _pending(connection):
         raise RuntimeError("Incomplete migration")
@@ -131,6 +154,9 @@ class Database:
         backup = self.path.with_suffix(".migration-backup")
         try:
             _private(self.path)
+            if await asyncio.to_thread(_current, self.path):
+                backup.unlink(missing_ok=True)
+                return
             async with self.engine.connect() as conn:
                 if not await conn.run_sync(_pending):
                     backup.unlink(missing_ok=True)

@@ -1,24 +1,14 @@
-import asyncio
+from __future__ import annotations
+
 import os
 import sys
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
-from fastapi import Depends, FastAPI
-from fastapi.exceptions import RequestValidationError
-from starlette.exceptions import HTTPException
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
-from app.api.middleware import RequestGuard, http_error, validation_error
-from app.api.schemas.common import Error
-from app.api.schemas.documents import LocalFile
-from app.api.schemas.preferences import GlossaryWrite
-from app.api.sse import EVENTS
-from app.api.v1 import documents, glossaries, history, providers, settings, system, translate
-from app.core.config import Config
-from app.core.container import Container
-from app.core.deps import available
-from app.core.logging import configure
-from app.platform.paths import PlatformPaths
-from app.platform.supervisor import parse_args, supervise
+    from app.core.config import Config
 
 
 def operation_id(route):
@@ -27,6 +17,20 @@ def operation_id(route):
 
 
 def create_app(config: Config | None = None, **dependencies) -> FastAPI:
+    from fastapi import Depends, FastAPI
+    from fastapi.exceptions import RequestValidationError
+    from starlette.exceptions import HTTPException
+
+    from app.api.middleware import RequestGuard, http_error, validation_error
+    from app.api.schemas.common import Error
+    from app.api.schemas.documents import LocalFile
+    from app.api.schemas.preferences import GlossaryWrite
+    from app.api.sse import EVENTS
+    from app.api.v1 import documents, glossaries, history, providers, settings, system, translate
+    from app.core.config import Config
+    from app.core.container import Container
+    from app.core.deps import available
+
     c = Container(config or Config(), **dependencies)
 
     @asynccontextmanager
@@ -122,6 +126,12 @@ def cli():
     if os.name == "posix":
         os.umask(0o077)
     try:
+        import asyncio
+
+        from app.core.logging import configure
+        from app.platform.paths import PlatformPaths
+        from app.platform.supervisor import parse_args, supervise
+
         options = parse_args()
         paths = PlatformPaths()
         configure(paths.logs)
