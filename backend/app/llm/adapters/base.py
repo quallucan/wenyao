@@ -359,7 +359,8 @@ class BaseLLMAdapter:
         stream = profile.stream_enabled and profile.supports_stream
         req = ChatRequest(
             route=Route(provider_id=self.provider.provider_id, model_id=model_id),
-            profile=profile.model_copy(update={"max_tokens": min(16, profile.max_tokens)}),
+            # Reasoning models may spend output tokens before the first visible "OK".
+            profile=profile.model_copy(update={"max_tokens": min(512, profile.max_tokens)}),
             system="Reply with OK.",
             messages=[Message(role="user", content="OK")],
             task_type="text",
