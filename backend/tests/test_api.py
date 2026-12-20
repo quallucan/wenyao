@@ -45,13 +45,19 @@ def test_catalog_and_system(client, samples, paths):
         )
     for q in ("", " " * 5, "x" * 65):
         assert client.get(BASE + "/languages/catalog", params={"q": q}).status_code == 422
+    installed = client.app.state.container.fonts.typst_available
     assert client.get(BASE + "/health").json() == dict(
-        samples[1]["response"], status="degraded", typst_available=False
+        samples[1]["response"],
+        status="ready" if installed else "degraded",
+        typst_available=installed,
     )
     info = client.get(BASE + "/system/info").json()
     assert info["platform"] in ("windows", "linux")
     assert info == dict(
-        samples[2]["response"], platform=info["platform"], export_engines=["markdown"]
+        samples[2]["response"],
+        platform=info["platform"],
+        formats=["pdf", "docx", "markdown", "txt", "latex"],
+        export_engines=["markdown", "typst"] if installed else ["markdown"],
     )
     response = client.post(BASE + "/system/shutdown")
     assert response.status_code == 202 and response.json() == samples[3]["response"]
@@ -182,7 +188,7 @@ def test_closed_enums_and_openapi(app):
                 for operation in path.values()
             }
         )
-        == 26
+        == 37
     )
     assert schema["components"]["schemas"]["ErrorDetails"]["additionalProperties"] is False
     assert schema["paths"][BASE + "/settings"]["patch"]["requestBody"]["required"]

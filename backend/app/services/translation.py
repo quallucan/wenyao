@@ -186,7 +186,10 @@ class TranslationService:
             if body.glossary_ids:
                 async with self.preferences.uow() as tx:
                     for uid in body.glossary_ids:
-                        terms.extend((await tx.glossaries.all(uid))[0]["terms"])
+                        rows = await tx.glossaries.all(uid)
+                        if not rows:
+                            raise AppError(E.E_SYSTEM_NOT_FOUND)
+                        terms.extend(rows[0]["terms"])
             target, suffix, warnings = self.suffix.resolve(body.query, body.target_language, task)
             protected = Protection(body.query) if task == "text" else None
             raw = protected.masked if protected else body.query

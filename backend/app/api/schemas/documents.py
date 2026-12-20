@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import MISSING, Field, model_validator
+from pydantic import MISSING, Field, field_validator, model_validator
 
 from app.core.errors import ErrorCode
 from app.core.types import DTO, N, Name, Time, U
@@ -27,6 +27,15 @@ JobState = Literal[
 
 class DocumentQuery(PageIn):
     status: JobState | MISSING = MISSING
+
+    @field_validator("offset", "limit", mode="before")
+    @classmethod
+    def decimal(cls, value):
+        return (
+            int(value)
+            if isinstance(value, str) and value.isascii() and value.isdecimal()
+            else value
+        )
 
 
 class StreamQuery(DTO):

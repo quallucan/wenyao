@@ -1,4 +1,4 @@
-"""Lossless text-B substitutions. Only restore the next expected token; never recurse."""
+"""Lossless text-B substitutions. Consume each token once in translated order; never recurse."""
 
 import re
 from collections import Counter
@@ -31,7 +31,7 @@ class Protection:
 
         self.masked = PATTERN.sub(token, source)
         self.ids = list(self.mapping)
-        self.index = 0
+        self.remaining = set(self.ids)
         self.pending = ""
         self.invalid = False
 
@@ -50,20 +50,17 @@ class Protection:
                 self.pending = data[i:]
                 return "".join(out)
             key = data[i : end + 2]
-            if self.index < len(self.ids) and key == self.ids[self.index]:
-                out.append(self.mapping[key])
-                self.index += 1
-            elif TOKEN.fullmatch(key) or self.ids:
+            if key not in self.remaining:
                 self.invalid = True
                 return "".join(out)
-            else:
-                out.append(key)
+            self.remaining.remove(key)
+            out.append(self.mapping[key])
             start = end + 2
         self.pending = "[" if data.endswith("[") else ""
         out.append(data[start : len(data) - len(self.pending)])
         return "".join(out)
 
     def finish(self):
-        if self.index != len(self.ids) or self.pending.startswith("[["):
+        if self.remaining or self.pending.startswith("[["):
             self.invalid = True
         return "" if self.invalid else self.pending

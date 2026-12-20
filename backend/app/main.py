@@ -9,9 +9,10 @@ from starlette.exceptions import HTTPException
 
 from app.api.middleware import RequestGuard, http_error, validation_error
 from app.api.schemas.common import Error
+from app.api.schemas.documents import LocalFile
 from app.api.schemas.preferences import GlossaryWrite
 from app.api.sse import EVENTS
-from app.api.v1 import glossaries, history, providers, settings, system, translate
+from app.api.v1 import documents, glossaries, history, providers, settings, system, translate
 from app.core.config import Config
 from app.core.container import Container
 from app.core.deps import available
@@ -53,7 +54,7 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
     common = {
         status: {"model": Error} for status in [401, 403, 404, 405, 406, 413, 415, 422, 500, 503]
     }
-    for module in (system, translate, providers, settings, glossaries, history):
+    for module in (system, translate, documents, providers, settings, glossaries, history):
         app.include_router(module.router, prefix="/api/v1", responses=common)
     base_schema = app.openapi
 
@@ -63,6 +64,7 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
         definition.pop("$defs", None)
         components = result["components"]
         components["schemas"]["GlossaryWrite"] = definition
+        components["schemas"]["LocalFile"] = LocalFile.model_json_schema()
         for model in EVENTS.values():
             schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
             for name, value in schema.pop("$defs", {}).items():
@@ -70,10 +72,10 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
             components["schemas"].setdefault(model.__name__, schema)
         components["schemas"]["SettingsPatch"]["minProperties"] = 1
         components["securitySchemes"] = {
-            "SidecarSession": {"type": "apiKey", "in": "header", "name": "X-Session-Token"},
-            "RemoteBearer": {"type": "http", "scheme": "bearer"},
+            "SessionToken": {"type": "apiKey", "in": "header", "name": "X-Session-Token"},
+            "BearerAuth": {"type": "http", "scheme": "bearer"},
         }
-        result["security"] = [{"SidecarSession": []}, {"RemoteBearer": []}]
+        result["security"] = [{"SessionToken": []}, {"BearerAuth": []}]
         request_id = {
             "name": "X-Request-Id",
             "in": "header",
@@ -113,6 +115,10 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
 
 
 def cli():
+    if len(sys.argv) == 3 and sys.argv[1] == "--parse-document":
+        from app.documents.parsers.worker import run
+
+        return run(sys.argv[2])
     if os.name == "posix":
         os.umask(0o077)
     try:

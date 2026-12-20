@@ -37,7 +37,7 @@ async def info(c: Services) -> Info:
         arch="x64",
         detectors=list(c.detectors),
         export_engines=["markdown", "typst"] if c.fonts.typst_available else ["markdown"],
-        formats=["pdf", "docx", "markdown", "txt"],
+        formats=["pdf", "docx", "markdown", "txt", "latex"],
         max_upload_bytes=c.config.max_upload_bytes,
     )
 

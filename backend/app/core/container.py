@@ -11,6 +11,7 @@ from app.platform.fonts import FontRegistry
 from app.platform.network import resolve
 from app.platform.paths import PlatformPaths
 from app.platform.secrets import KeyringSecretStore, SecretStore
+from app.services.jobs import Jobs
 from app.services.preferences import PreferenceService
 from app.services.translation import TranslationService
 from app.storage.engine import Database
@@ -56,17 +57,26 @@ class Container:
         self.translation = TranslationService(
             self.preferences, self.gateway, self.detectors, self.catalog, self.clock
         )
+        self.jobs = Jobs(self)
         self.maintenance = None
+        self.watcher = None
+
+    async def watch_shutdown(self):
+        await self.shutdown.wait()
+        await self.jobs.close()
 
     async def maintain(self):
         while True:
             await asyncio.sleep(86400)
             with suppress(AppError):
                 await self.preferences.expire()
+                await self.jobs.cleanup()
 
     async def start(self):
         await self.db.start()
         await self.preferences.bootstrap()
+        await self.jobs.cleanup()
+        self.watcher = asyncio.create_task(self.watch_shutdown())
         self.maintenance = asyncio.create_task(self.maintain())
 
     async def close(self):
@@ -74,6 +84,9 @@ class Container:
             self.maintenance.cancel()
             with suppress(asyncio.CancelledError):
                 await self.maintenance
+        if self.watcher:
+            self.shutdown.set()
+            await self.watcher
         await self.translation.aclose()
         await self.pool.aclose()
         await self.detectors.aclose()

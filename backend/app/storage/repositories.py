@@ -133,6 +133,131 @@ class ProviderRepository(Repository):
 
 
 class DocumentRepository(Repository):
+    fields = "id AS doc_id,file_name,file_format,status,total_chunks,completed_chunks,target_language,detected_language_label,run_id,created_at,updated_at"
+
+    async def page(self, status, offset, limit):
+        where = " WHERE (? IS NULL OR status=?)"
+        total = (
+            await self.one("SELECT count(*) AS n FROM document_jobs" + where, (status, status))
+        )["n"]
+        rows = await self.rows(
+            "SELECT "
+            + self.fields
+            + " FROM document_jobs"
+            + where
+            + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+            (status, status, limit, offset),
+        )
+        return rows, total
+
+    async def load(self, uid):
+        doc = await self.one(
+            "SELECT "
+            + self.fields
+            + ",ir_json,file_hash,config_json,memory_json,warnings_json,error_json FROM document_jobs WHERE id=?",
+            (uid,),
+        )
+        for name in ("config", "memory", "warnings", "error"):
+            doc[name] = json.loads(doc.pop(name + "_json") or "null")
+        chunks = await self.rows(
+            "SELECT id AS chunk_id,chunk_index,section_path,source_markdown,translated_markdown,status,retry_count,error_code,block_refs_json,protected_placeholders_json,usage_json,backup_json FROM document_chunks WHERE doc_id=? ORDER BY chunk_index",
+            (uid,),
+        )
+        for c in chunks:
+            for key in (
+                "section_path",
+                "block_refs_json",
+                "protected_placeholders_json",
+                "usage_json",
+                "backup_json",
+            ):
+                c[key] = json.loads(c[key] or "null")
+        return doc, chunks
+
+    async def create(self, uid, name, ir, chunks, warnings, now):
+        await self.execute(
+            """INSERT INTO document_jobs(id,file_name,file_format,file_hash,ir_json,status,total_chunks,warnings_json,created_at,updated_at)
+        VALUES(?,?,?,?,?,'ready',?,?,?,?)""",
+            (
+                uid,
+                name,
+                ir.format,
+                ir.file_hash,
+                ir.model_dump_json(),
+                len(chunks),
+                json.dumps(warnings),
+                now,
+                now,
+            ),
+        )
+        await self.replace(uid, chunks, now)
+
+    async def replace(self, uid, chunks, now):
+        await self.execute("DELETE FROM document_chunks WHERE doc_id=?", (uid,))
+        await self.execute(
+            """INSERT INTO document_chunks(id,doc_id,chunk_index,section_path,block_refs_json,source_markdown,protected_placeholders_json,status,updated_at)
+        VALUES(?,?,?,?,?,?,?,'pending',?)""",
+            [
+                (
+                    c["chunk_id"],
+                    uid,
+                    c["chunk_index"],
+                    json.dumps(c["section_path"]),
+                    json.dumps(c["block_refs_json"]),
+                    c["source_markdown"],
+                    json.dumps(c["protected_placeholders_json"], ensure_ascii=False),
+                    now,
+                )
+                for c in chunks
+            ],
+        )
+
+    async def save_job(self, d, expected, now):
+        config = d["config"]
+        result = await self.execute(
+            """UPDATE document_jobs SET status=?,run_id=?,total_chunks=?,completed_chunks=?,source_language=?,target_language=?,detected_language_label=?,config_json=?,memory_json=?,warnings_json=?,error_json=?,updated_at=? WHERE id=? AND run_id IS ? AND status IN ('ready','paused','failed','completed','running','waiting','pausing')""",
+            (
+                d["status"],
+                d["run_id"],
+                d["total_chunks"],
+                d["completed_chunks"],
+                config["source"],
+                d["target_language"],
+                d["detected_language_label"],
+                json.dumps(config, ensure_ascii=False),
+                json.dumps(d["memory"]),
+                json.dumps(d["warnings"]),
+                json.dumps(d["error"]) if d["error"] else None,
+                now,
+                d["doc_id"],
+                expected,
+            ),
+        )
+        if not result.rowcount:
+            raise AppError(ErrorCode.E_SYSTEM_CONFLICT)
+
+    async def save_chunk(self, c, doc, now):
+        result = await self.execute(
+            """UPDATE document_chunks SET status=?,run_id=?,translated_markdown=?,retry_count=?,error_code=?,usage_json=?,backup_json=?,updated_at=?
+        WHERE id=? AND doc_id=? AND EXISTS(SELECT 1 FROM document_jobs WHERE id=? AND run_id=?)""",
+            (
+                c["status"],
+                doc["run_id"],
+                c["translated_markdown"],
+                c["retry_count"],
+                c["error_code"],
+                json.dumps(c["usage_json"]) if c["usage_json"] else None,
+                json.dumps(c["backup_json"]) if c["backup_json"] else None,
+                now,
+                c["chunk_id"],
+                doc["doc_id"],
+                doc["doc_id"],
+                doc["run_id"],
+            ),
+        )
+        if not result.rowcount:
+            raise AppError(ErrorCode.E_SYSTEM_CONFLICT)
+
     async def active_routes(self):
         rows = await self.rows("""SELECT json_extract(config_json,'$.route.provider_id') AS provider_id,
             json_extract(config_json,'$.route.model_id') AS model_id FROM document_jobs

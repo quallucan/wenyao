@@ -3,10 +3,26 @@ name = "ai-translator-backend"
 version = "1.0.0"
 requires-python = ">=3.12"
 dependencies = [
-  "fastapi>=0.115", "uvicorn[standard]>=0.32", "pydantic>=2.14", "httpx[http2,socks]>=0.28,<0.30", "httpcore>=1.0.9,<2",
-  "sqlalchemy[asyncio]>=2.0", "aiosqlite", "alembic", "keyring", "idna", "pywin32; sys_platform=='win32'", "psutil; sys_platform=='win32'",
-  "pymupdf", "python-docx", "markdown-it-py", "charset-normalizer", "pylatexenc",
-  "python-multipart", "pyyaml",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.14",
+  "httpx[http2,socks]>=0.28,<0.30",
+  "httpcore>=1.0.9,<2",
+  "sqlalchemy[asyncio]>=2.0",
+  "aiosqlite",
+  "alembic",
+  "keyring",
+  "idna",
+  "pywin32; sys_platform=='win32'",
+  "psutil; sys_platform=='win32'",
+  "pymupdf",
+  "python-docx",
+  "markdown-it-py",
+  "charset-normalizer",
+  "pylatexenc",
+  "python-multipart",
+  "pyyaml",
+  "fonttools>=4.69.1",
 ]
 
 [project.scripts]
