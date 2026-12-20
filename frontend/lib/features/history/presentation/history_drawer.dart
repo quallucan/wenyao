@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/features/history/application/history_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,9 +144,7 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
                 ),
                 trailing: IconButton(
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => ref
-                      .read(historyControllerProvider.notifier)
-                      .deleteItem(item),
+                  onPressed: () => unawaited(_delete(item)),
                 ),
                 onTap: () => _detail(item),
               );
@@ -184,7 +183,31 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
   }
 
   Future<void> _detail(HistoryItem item) async {
-    await ref.read(historyControllerProvider.notifier).detail(item.historyId);
+    final loaded = await ref.read(historyControllerProvider.notifier).load();
+    if (!mounted) return;
+    if (!loaded) {
+      _showMessage('历史记录加载失败，请检查连接后重试');
+      return;
+    }
+    final exists = ref
+        .read(historyControllerProvider)
+        .items
+        .any((current) => current.historyId == item.historyId);
+    if (!exists) {
+      _showMissing();
+      return;
+    }
+    try {
+      await ref.read(historyControllerProvider.notifier).detail(item.historyId);
+    } catch (error) {
+      if (isApiNotFound(error)) {
+        await ref.read(historyControllerProvider.notifier).load();
+        if (mounted) _showMissing();
+      } else if (mounted) {
+        _showMessage('历史记录打开失败，请检查连接后重试');
+      }
+      return;
+    }
     final detail = ref.read(historyControllerProvider).selected;
     if (!mounted || detail == null) return;
     unawaited(
@@ -209,6 +232,28 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
     );
   }
 
+  Future<void> _delete(HistoryItem item) async {
+    try {
+      final deleted = await ref
+          .read(historyControllerProvider.notifier)
+          .deleteItem(item);
+      if (!mounted) return;
+      if (!deleted) _showMissing();
+    } catch (_) {
+      if (mounted) _showMessage('历史记录删除失败，请检查连接后重试');
+    }
+  }
+
+  void _showMissing() => _showMessage('该历史记录不存在或已被删除');
+
+  void _showMessage(String message) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 4)),
+    );
+  }
+
   Future<void> _batchDelete(HistoryFilter filter) async {
     final unfiltered = filter.toQuery().isEmpty;
     final confirmed = await showDialog<bool>(
@@ -230,9 +275,15 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
         ],
       ),
     );
-    if (confirmed == true)
-      await ref
+    if (confirmed != true) return;
+    try {
+      final deleted = await ref
           .read(historyControllerProvider.notifier)
           .deleteBatch(confirmAll: unfiltered);
+      if (!mounted) return;
+      if (deleted == null) _showMissing();
+    } catch (_) {
+      if (mounted) _showMessage('历史记录删除失败，请检查连接后重试');
+    }
   }
 }

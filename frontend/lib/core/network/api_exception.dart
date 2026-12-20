@@ -41,6 +41,14 @@ final class ApiException implements Exception {
       'ApiException($statusCode, ${error?.code.name ?? 'protocol'}): $message';
 }
 
+bool isApiNotFound(Object error) => switch (error) {
+  final ApiException exception =>
+    exception.statusCode == 404 ||
+        exception.error?.code == ApiErrorCode.E_SYSTEM_NOT_FOUND,
+  final ApiErrorDto dto => dto.code == ApiErrorCode.E_SYSTEM_NOT_FOUND,
+  _ => false,
+};
+
 final class SseProtocolException implements Exception {
   const SseProtocolException(this.message, [this.cause]);
   final String message;

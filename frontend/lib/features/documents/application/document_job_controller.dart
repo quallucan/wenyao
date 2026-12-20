@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:ai_translator/app/shell.dart';
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/language/language_catalog.dart';
+import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/core/network/binary_saver.dart';
+import 'package:ai_translator/features/documents/application/document_list_controller.dart';
 import 'package:ai_translator/features/documents/application/document_stream_recovery.dart';
 import 'package:ai_translator/features/documents/domain/document_slot_reducer.dart';
+import 'package:ai_translator/features/documents/presentation/document_preview_state.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,7 +69,7 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
   late DocumentSlotReducer _reducer;
   CancelToken? _cancelToken;
   Timer? _detailRefreshTimer;
-  bool _detailLoading = false;
+  Future<void>? _detailLoad;
   bool _detailReloadRequested = false;
   @override
   DocumentJobState build(String docId) {
@@ -84,28 +87,41 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
     if (overview.hasSourcePdf) _loadDetailSilently();
   }
 
-  Future<void> loadDetail() async {
-    if (_detailLoading) {
+  Future<void> loadDetail() {
+    final pending = _detailLoad;
+    if (pending != null) {
       _detailReloadRequested = true;
-      return;
+      return pending;
     }
     final client = ref.read(sessionControllerProvider).client;
-    if (client == null) return;
-    _detailLoading = true;
+    if (client == null) return Future<void>.value();
+    final request = _loadDetailUntilCurrent();
+    _detailLoad = request;
+    return request.whenComplete(() {
+      if (identical(_detailLoad, request)) _detailLoad = null;
+    });
+  }
+
+  Future<void> _loadDetailUntilCurrent() async {
     try {
       do {
         _detailReloadRequested = false;
-        final detail = await client.documentDetail(_docId);
+        final detail = await ref
+            .read(sessionControllerProvider)
+            .client!
+            .documentDetail(_docId);
         _reducer.alignDetail(detail);
         state = state.copyWith(
           overview: detail,
           detail: detail,
           slotState: _reducer.state,
           status: detail.status,
+          error: null,
         );
       } while (_detailReloadRequested);
-    } finally {
-      _detailLoading = false;
+    } catch (error) {
+      state = state.copyWith(error: error);
+      rethrow;
     }
   }
 
@@ -449,8 +465,19 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
   Future<void> delete() async {
     final client = ref.read(sessionControllerProvider).client;
     if (client == null) return;
-    await client.deleteDocument(_docId);
-    ref.read(selectedDocumentIdProvider.notifier).state = null;
+    try {
+      await client.deleteDocument(_docId);
+    } catch (error) {
+      if (!isApiNotFound(error)) rethrow;
+    }
+    ref.read(documentFullPreviewProvider.notifier).state = false;
+    if (ref.read(selectedDocumentIdProvider) == _docId) {
+      ref.read(selectedDocumentIdProvider.notifier).state = null;
+    }
+    await ref.read(documentListControllerProvider.notifier).refresh();
+    _reducer = DocumentSlotReducer(docId: _docId, runId: '');
+    state = DocumentJobState(slotState: _reducer.state);
+    ref.invalidate(documentJobControllerProvider(_docId));
   }
 }
 
