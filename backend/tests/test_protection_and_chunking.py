@@ -2,7 +2,7 @@ import pytest
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
-from app.documents.chunking import Budget, chains, chunk, context, memory, visible_text
+from app.documents.chunking import Budget, chains, chunk, context, estimate, memory, visible_text
 from app.documents.ir import markdown
 from app.documents.parsers import Parser
 from app.documents.protection import protect
@@ -124,10 +124,62 @@ def test_document_inline_reordering_is_line_local_and_lossless():
         assert p.restore(bad) is None
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [("", 0), ("a", 1), ("abc", 1), ("abcd", 2), ("量子Ａabc", 4), ("αβγ\u2e80", 2)],
+)
+def test_estimate(text, expected):
+    assert estimate(text) == expected
+
+
+def test_full_context_packs_sections_and_isolates_tables():
+    part = "# A\n\n- One\n- Two\n\n```txt\nfoo\n```\n\n$$\nx=1\n$$\n\n# B\n\nText"
+    table = "| A | B |\n| --- | --- |\n| One | Two |"
+    source = f"{part}\n\n{table}\n\n{part}"
+    ir, _ = Parser("markdown").parse(source.encode())
+    packed = chunk(ir, Budget(full_context=True))
+    assert [c["source_markdown"] for c in packed] == [part, table, part]
+    assert len(chunk(ir)) > len(packed)
+    for c in packed:
+        p = protect(ir, c["block_refs_json"])
+        assert p.restore(p.masked) == p.source
+
+
+def test_full_context_targets_are_output_and_input_bounded():
+    paper = "\n\n".join(f"# Section {i}\n\n" + "Spin is conserved. " * 60 for i in range(20))
+    ir, _ = Parser("markdown").parse(paper.encode())
+    large = Budget(max_tokens=16384, full_context=True)
+    assert large.target == 11468
+    assert len(chunk(ir, large)) == 1
+    medium = Budget(max_tokens=8192, full_context=True)
+    assert medium.target == 5734
+    assert len(chunk(ir, medium)) == 2
+    small = Budget(context_window=8192, max_tokens=4096, full_context=True)
+    assert small.target == small.hard == 1676
+    rows = chunk(ir, small)
+    assert len(rows) > 2 and all(estimate(c["source_markdown"]) <= small.hard for c in rows)
+
+
+def test_exact_fit_reserves_only_one_separator():
+    ir, _ = Parser("markdown").parse(b"abcdefghijkl\n\nabcdefghijkl")
+    assert len(chunk(ir, Budget(chunk_tokens=10, max_tokens=12, full_context=True))) == 1
+    assert len(chunk(ir, Budget(chunk_tokens=9, max_tokens=12, full_context=True))) == 2
+
+
+def test_full_context_split_list_joins_before_next_section():
+    source = "- First item is long\n- Second item\n\n# B"
+    ir, _ = Parser("markdown").parse(source.encode())
+    rows = chunk(ir, Budget(chunk_tokens=10, max_tokens=12, full_context=True))
+    assert len(rows) == 2 and len(rows[-1]["block_refs_json"]) == 2
+    for row in rows:
+        row.update(status="completed", translated_markdown=row["source_markdown"])
+    assert MarkdownAssembler(ir, "").assemble(rows, []) == source + "\n"
+
+
 def test_protected_and_overflow():
     ir, _ = Parser("markdown").parse(b"$$\nx=1\n$$\n\n```txt\nhello\n```")
     assert all(protect(ir, c["block_refs_json"]).pure for c in chunk(ir))
-    ir, _ = Parser("txt").parse(b"word " * 100)
+    ir, _ = Parser("txt").parse(b"word " * 200)
     assert len(chunk(ir, Budget(chunk_tokens=12))) == 1
     budget = Budget(120, 1000, 500, 100, 20, 20)
     assert budget.hard == 260 and budget.target == 120
@@ -140,7 +192,7 @@ def test_chains_and_memory():
     ir, _ = Parser("markdown").parse(
         b"# A\n\nSentence one. Sentence two. Sentence three.\n\n# B\n\nWord"
     )
-    chunks = chunk(ir, Budget(chunk_tokens=18))
+    chunks = chunk(ir, Budget(chunk_tokens=6))
     groups = chains(chunks, ir)
     assert len(groups) == 2 and len(groups[0]) >= 3 and groups[1][-1] == len(chunks) - 1
     assert context("One. Two. Three.") == ["Two.", "Three."]

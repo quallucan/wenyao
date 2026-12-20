@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import dataclass
 from uuid import uuid4
@@ -11,10 +12,13 @@ SENTENCE = re.compile(r"(?<=[。！？])|(?<=[.?!])(?=\s+\S)")
 PAIR = re.compile(
     r"([一-鿿]{2,24})[（(]([a-zA-Z][\w -]{1,64})[）)]|([A-Za-z][\w -]{1,64})[（(]([一-鿿]{2,24})[）)]"
 )
+CJK = re.compile(r"[\u2e80-\U0010ffff]")
 
 
-def estimate(text):
-    return len(text.encode("utf-8"))
+def estimate(text: str) -> int:
+    """One token per wide code point, one per three other characters (rounded up)."""
+    wide = 0 if text.isascii() else len(CJK.findall(text))
+    return wide + (len(text) - wide + 2) // 3
 
 
 @dataclass(frozen=True)
@@ -25,7 +29,8 @@ class Budget:
     prompt_overhead: int = 1600
     glossary_tokens: int = 0
     context_tokens: int = 0
-    estimator: str = "utf8-bytes"
+    estimator: str = "wide-1-other-3"
+    full_context: bool = False
 
     @property
     def hard(self):
@@ -39,7 +44,10 @@ class Budget:
 
     @property
     def target(self):
-        return min(self.hard, self.chunk_tokens)
+        target = self.chunk_tokens
+        if self.full_context:
+            target = max(target, int(self.max_tokens * 0.70))
+        return min(self.hard, target)
 
 
 def split_points(block, parts, text):
@@ -63,6 +71,8 @@ def chunk(ir, budget=Budget()):
     cache = {}
     refs = []
     size = 0
+    target = budget.target
+    hard = budget.hard
 
     def flush():
         nonlocal refs, size
@@ -87,26 +97,26 @@ def chunk(ir, budget=Budget()):
     for b in ir.blocks:
         parts = cache[b.id] = list(pieces(b))
         text = "".join(s for _, s, _, _ in parts)
-        # Account for the substituted token, L6 checklist and reinforced checklist.
-        # A long indivisible source still must fit the hard source budget.
-        extra = [
-            (pos, max(0, 3 * (len(kind) + 10) + 8 - estimate(raw)))
-            for pos, raw, kind, _ in parts
-            if kind
-        ]
+        # Each ASCII marker appears up to three times (masked source, L6 and
+        # reinforcement). Charge those copies and delimiters, not the local raw bytes.
+        extra = [(pos, len(kind) + 14 - estimate(raw)) for pos, raw, kind, _ in parts if kind]
         cost = estimate(text) + sum(amount for _, amount in extra)
-        target = budget.target
-        hard = budget.hard - estimate(" > ".join(b.section_path))
-        if b.kind in (
-            "heading",
-            "table",
-            "list",
-            "raw",
-            "code_block",
-            "math_block",
-        ) or size + cost + 2 > min(target, hard):
+        isolated = b.kind in ("table", "raw") or (
+            not budget.full_context and b.kind in ("list", "code_block", "math_block")
+        )
+        if (
+            isolated
+            or (not budget.full_context and b.kind == "heading")
+            or size + cost + 2 > min(target, hard)
+        ):
             flush()
-        points = [] if cost <= target else list(split_points(b, parts, text))
+        if refs:
+            size += 2  # Markdown separator between blocks, never after the final one.
+        else:
+            # L5 uses the first block's path even if the chunk crosses sections.
+            path = json.dumps(b.section_path, ensure_ascii=False) if b.section_path else ""
+            hard = budget.hard - estimate(path)
+        points = [] if cost <= min(target, hard) else list(split_points(b, parts, text))
         header = points[0] if b.kind == "table" and points else 0
         # A virtual header always travels with at least one complete body row.
         if header:
@@ -131,14 +141,13 @@ def chunk(ir, budget=Budget()):
                     size = header_cost
                 elif b.kind == "list":
                     start += 1
-                    n -= 1
+                    n -= estimate(text[last:end]) - estimate(text[start:end])
             if size + n > hard:
                 raise AppError(E.E_LLM_CONTEXT_OVERFLOW)
             size += n
             last = end
         refs.append({"block_id": b.id, "start": start, "end": len(text)})
-        size += 2
-        if b.kind in ("list", "raw", "table", "code_block", "math_block"):
+        if isolated:
             flush()
     flush()
     return result

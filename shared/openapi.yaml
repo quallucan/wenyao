@@ -2760,7 +2760,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Resume'
-              default: {}
+              default:
+                thinking_enabled: false
             example: {}
       responses:
         '202':
@@ -3142,7 +3143,8 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Retry'
-              default: {}
+              default:
+                thinking_enabled: false
             example:
               extra_prompt: 采用量子力学术语
       responses:
@@ -8589,6 +8591,10 @@ components:
       title: QuotaScope
     Resume:
       properties:
+        thinking_enabled:
+          type: boolean
+          title: Thinking Enabled
+          default: false
         model_override:
           anyOf:
           - $ref: '#/components/schemas/Route'
@@ -8605,6 +8611,10 @@ components:
       title: Resume
     Retry:
       properties:
+        thinking_enabled:
+          type: boolean
+          title: Thinking Enabled
+          default: false
         model_override:
           anyOf:
           - $ref: '#/components/schemas/Route'
@@ -8911,6 +8921,14 @@ components:
       minProperties: 1
     Start:
       properties:
+        thinking_enabled:
+          type: boolean
+          title: Thinking Enabled
+          default: false
+        full_context:
+          type: boolean
+          title: Full Context
+          default: true
         target_language:
           type: string
           maxLength: 128
@@ -9209,6 +9227,10 @@ components:
           type: boolean
           title: Stream
           default: true
+        thinking_enabled:
+          type: boolean
+          title: Thinking Enabled
+          default: false
         query:
           type: string
           maxLength: 100000
@@ -9416,6 +9438,10 @@ components:
           type: boolean
           title: Stream
           default: true
+        thinking_enabled:
+          type: boolean
+          title: Thinking Enabled
+          default: false
         query:
           type: string
           maxLength: 256

@@ -39,6 +39,7 @@ class ChatRequest(DTO):
     chunk_id: U | None = None
     deadline_ms: N | None = None
     stream: bool = True
+    thinking_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,8 +200,9 @@ class BaseLLMAdapter:
     def complete(self, state, body):
         raise NotImplementedError
 
-    def retry_without_usage(self, request, status, data):
-        return False
+    def adapt_rejection(self, model_id, payload, diagnostic, retried):
+        """Return the rejected option after caching a safe fallback, or None."""
+        return
 
     def failure(self, status, data, headers):
         return upstream_error(status, data, headers, self.provider.provider_id, self.clock)
@@ -209,7 +211,8 @@ class BaseLLMAdapter:
     async def _post(self, request, stream):
         url = self.provider.base_url + self.endpoint(request, stream)
         seconds = request.profile.timeout_seconds
-        for i in range(2):
+        retried = set()
+        while True:
             payload = self.payload(request, stream)
             async with self.lease.request(
                 "POST", url, seconds, headers=self.headers(), json=payload
@@ -222,15 +225,24 @@ class BaseLLMAdapter:
                 except AppError:
                     data = {}
                 failure = self.failure(response.status_code, data, response.headers)
-                if (
-                    i == 0
-                    and failure.code == E.E_LLM_REQUEST_REJECTED
-                    and "stream_options" in payload
-                    and self.retry_without_usage(request, response.status_code, data)
-                ):
-                    continue
-                raise failure
-        raise protocol()
+                # Capability negotiation only before a successful response, once per
+                # option. Never replay a stream, quota failure or unrelated HTTP 400.
+                if response.status_code != 400 or failure.code != E.E_LLM_REQUEST_REJECTED:
+                    raise failure
+                error = data.get("error", data)
+                if isinstance(error, dict):
+                    # Ignore echoed payload fields; only inspect validation diagnostics.
+                    error = " ".join(
+                        str(error.get(key, ""))
+                        for key in ("param", "message", "code", "detail", "details")
+                    )
+                diagnostic = str(error).lower()
+                option = self.adapt_rejection(
+                    request.profile.model_id, payload, diagnostic, retried
+                )
+                if not option or option in retried:
+                    raise failure
+                retried.add(option)
 
     def deadline(self, request):
         total = 3 * request.profile.timeout_seconds
@@ -366,6 +378,7 @@ class BaseLLMAdapter:
             task_type="text",
             request_id=str(uuid4()),
             stream=stream,
+            thinking_enabled=False,
         )
         start = self.clock.monotonic()
         ttft = None

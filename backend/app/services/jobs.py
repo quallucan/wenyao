@@ -186,6 +186,11 @@ class Jobs:
             "document",
             "",
             mode=cfg["mode"],
+            # Translation follows the language probe: reserve the explicit L3/L5/L6
+            # instructions even when Start did not supply language names.
+            source="en" if cfg["source"] == "auto" else cfg["source"],
+            target="zh" if cfg["target"] == "auto" else cfg["target"],
+            section_path=[""],
             extra=cfg["custom_prompt"],
             strictness=cfg["strictness"],
         )
@@ -194,9 +199,10 @@ class Jobs:
             settings.chunk_tokens,
             profile.context_window,
             profile.max_tokens,
-            estimate(prompt.system),
+            estimate(prompt.system) + 48,  # Fixed text of the optional marker retry.
             estimate(json.dumps(hits, ensure_ascii=False)),
             min(512, profile.context_window // 20),
+            full_context=start.full_context,
         )
         return cfg, await asyncio.to_thread(chunk, ir, budget)
 
@@ -219,7 +225,12 @@ class Jobs:
                     raise AppError(E.E_SYSTEM_NOT_FOUND)
                 check(retry["status"] in FINISHED | {"failed"})
             elif isinstance(body, Start):
-                check(state == "ready" or state == "paused" and body.model_dump() == cfg["start"])
+                # Normalize defaults on jobs saved before optional request flags existed.
+                check(
+                    state == "ready"
+                    or state == "paused"
+                    and body == Start.model_validate(cfg["start"])
+                )
             else:
                 check(state in ("paused", "failed"))
             route = body.model_override
@@ -267,6 +278,12 @@ class Jobs:
                 }
                 retry["retry_count"] += 1
             cfg.update(retry_chunk_id=chunk_id, previous_status=state if retry else None)
+            # Omission inherits the saved option. A single-chunk retry is run-local.
+            thinking = cfg["start"].get("thinking_enabled", False)
+            if "thinking_enabled" in body.model_fields_set:
+                thinking = body.thinking_enabled
+                if not retry:
+                    cfg["start"]["thinking_enabled"] = thinking
             if not retry and body.concurrency:
                 cfg["start"]["concurrency"] = body.concurrency
             concurrency = cfg["start"]["concurrency"] or lease.settings.doc_concurrency
@@ -285,6 +302,7 @@ class Jobs:
                     concurrency,
                     retry,
                     getattr(body, "extra_prompt", None),
+                    thinking_enabled=thinking,
                 )
                 async with self.c.uow(write=True) as tx:
                     if state == "ready":

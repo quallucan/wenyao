@@ -18,10 +18,12 @@ class MarkdownAssembler:
             text = TAG.sub("", text)
         sep = "\n\n" if previous else (self.tag + "\n\n" if self.tag else "")
         if previous and previous["block_refs_json"][-1]["block_id"] == refs[0]["block_id"]:
-            if block.kind == "table":
-                text = "\n".join(text.split("\n")[max(1, block.header_rows) + 1 :])
+            # A full-context chunk may start with a continuation and end in another block.
+            first = self.ir.blocks[refs[0]["block_id"] - 1]
+            if first.kind == "table":
+                text = "\n".join(text.split("\n")[max(1, first.header_rows) + 1 :])
                 sep = "\n"
-            elif block.kind == "list":
+            elif first.kind == "list":
                 sep = "\n"
             elif refs[0]["start"]:
                 sep = ""

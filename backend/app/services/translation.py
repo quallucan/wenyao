@@ -218,6 +218,7 @@ class TranslationService:
                 task_type=task,
                 request_id=job.rid,
                 stream=profile.supports_stream and profile.stream_enabled,
+                thinking_enabled=body.thinking_enabled,
             )
             if job.run:
                 await job.run.publish(
