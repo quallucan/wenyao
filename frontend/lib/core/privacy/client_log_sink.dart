@@ -47,6 +47,22 @@ final class ClientLogSink {
       return '${raw.substring(0, raw.indexOf('?'))}?[REDACTED_QUERY]';
     });
     value = value.replaceAllMapped(
+      RegExp(r'"(?:[A-Za-z]:\\|\\\\)[^"\r\n]+"'),
+      (_) => '"[REDACTED_PATH]"',
+    );
+    value = value.replaceAllMapped(
+      RegExp(r"'(?:[A-Za-z]:\\|\\\\)[^'\r\n]+'"),
+      (_) => "'[REDACTED_PATH]'",
+    );
+    value = value.replaceAllMapped(
+      RegExp(r'"/(?:home|Users|tmp|var|etc|opt)/[^"\r\n]+"'),
+      (_) => '"[REDACTED_PATH]"',
+    );
+    value = value.replaceAllMapped(
+      RegExp(r"'/(?:home|Users|tmp|var|etc|opt)/[^'\r\n]+'"),
+      (_) => "'[REDACTED_PATH]'",
+    );
+    value = value.replaceAllMapped(
       RegExp(r"(?:[A-Za-z]:\\|\\\\)[^\s\r\n']+"),
       (_) => '[REDACTED_PATH]',
     );
