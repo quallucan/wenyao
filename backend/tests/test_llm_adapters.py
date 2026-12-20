@@ -43,19 +43,23 @@ def sse(*frames):
     return httpx.Response(200, stream=Bytes(data))
 
 
-def provider(kind="openai_compatible", base="https://llm.example/v1"):
+def provider(kind="openai_compatible", base="https://llm.example/v1", *, max_tokens=4096):
     return BundleProvider(
         name="p",
         adapter_type=kind,
         base_url=base,
         provider_id=str(uuid4()),
-        models=[Profile(model_id="demo", context_window=8192, include_usage=True)],
+        models=[
+            Profile(model_id="demo", context_window=8192, include_usage=True, max_tokens=max_tokens)
+        ],
     )
 
 
 @asynccontextmanager
-async def adapter(handler, kind="openai_compatible", proxy=None, base="https://llm.example/v1"):
-    p = provider(kind, base)
+async def adapter(
+    handler, kind="openai_compatible", proxy=None, base="https://llm.example/v1", *, max_tokens=4096
+):
+    p = provider(kind, base, max_tokens=max_tokens)
     pool = HttpPool(
         Config(), offline_resolve, transport_factory=lambda _: httpx.MockTransport(handler)
     )
@@ -86,6 +90,20 @@ def choice(text, reason=None):
             {"index": 1, "delta": {"content": "ignored"}},
         ]
     }
+
+
+@pytest.mark.parametrize("profile_limit,expected", [(4096, 512), (128, 128)])
+async def test_health_check_allows_reasoning_before_ok(profile_limit, expected):
+    def handle(request):
+        body = json.loads(request.content)
+        assert body["stream"] is True and body["max_tokens"] == expected
+        reasoning = {"choices": [{"index": 0, "delta": {"reasoning_content": "hidden "}}]}
+        return sse(*([reasoning] * 24), choice("OK", "stop"), b"data: [DONE]\n\n")
+
+    async with adapter(handle, max_tokens=profile_limit) as (obj, request):
+        result = await obj.health_check(request.profile.model_id)
+        assert result.ok and result.stream and result.ttft_ms is not None
+        assert obj.provider.models[0].max_tokens == profile_limit
 
 
 async def test_openai_sse_capability_and_pinning():
