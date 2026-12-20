@@ -1,0 +1,20 @@
+{
+  "academic.typ": "b4cffbea7872552b19bf0f3a0e52bbf54303d2984e3577d446d82726317efdc9",
+  "fonts/JetBrainsMono-Regular.ttf": "a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f",
+  "fonts/NewCMMath-Regular.otf": "08086dfeb59af10f5dcf93fddf8f8391ef16d7646dd6a800d762a5401bdb5371",
+  "fonts/NotoSansSC-VF.ttf": "763146584cf0710223441356b4395e279021b0806c196614377a7a0174ae074a",
+  "fonts/NotoSerifSC-VF.ttf": "a4aed9985a5916fbf6690456f8732a9fccd517938e353165d4142b4f11a39280",
+  "languages.json": "bd572a2ee4fad090db112e142870d01210e38af9d247f011762550b2ff5214de",
+  "packages/preview/mitex/0.2.8/CHANGELOG.md": "27e2b9dfa2a1677083497fe77c49c19ebbea823750cda0815d3e1afa92d3654a",
+  "packages/preview/mitex/0.2.8/lib.typ": "b83008d32114fa6f0b81df7684fc15ad9a0718e952b566564b2b56ae0fc7cd89",
+  "packages/preview/mitex/0.2.8/LICENSE": "95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc",
+  "packages/preview/mitex/0.2.8/mitex.typ": "da42e95fd8e19c734069379f8890ccebf0c48ff3a1a3469b6ec2f01e7fc36871",
+  "packages/preview/mitex/0.2.8/mitex.wasm": "65952e8428a55665dcbd8898e114895f4ae353dcf03b6137293fb5b7d615c8d7",
+  "packages/preview/mitex/0.2.8/README.md": "7d3e9d9be61a218544608c61a93859e054f343096038fc92b1b025c5c0accf58",
+  "packages/preview/mitex/0.2.8/specs/latex/standard.typ": "8198cf46a845491119ea9638025bf30a57ceaf19402a1cae0830f6cc14394f79",
+  "packages/preview/mitex/0.2.8/specs/mod.typ": "2304c350546cef345a6130db236b5359836cfde11f4337636e13ad60a006ebf4",
+  "packages/preview/mitex/0.2.8/specs/prelude.typ": "3a6de0070bf294167d43d09b4c633029512d9cfdb4eaf7a729ce5fe75e58515d",
+  "packages/preview/mitex/0.2.8/specs/README.md": "223d58cc2bb2622dcc980741eb0c1fdfa58e7a4c5013f18d1cc08ea043fdac0c",
+  "packages/preview/mitex/0.2.8/typst.toml": "bbb13b2cd0a65964c024d40a67db03a224860f6a5fd82efbc17b62a113643b99",
+  "tools/typst.exe": "081217a463adb006f8894b44227fe4b9c9e91fc85f5463d5948e8370db9bb31e"
+}

@@ -1,0 +1,148 @@
+from typing import Annotated, Literal
+
+from pydantic import MISSING, Field, field_validator, model_validator
+
+from app.core.errors import ErrorCode
+from app.core.types import DTO, N, Name, Time, U
+
+from .common import (
+    BlockState,
+    Concurrency,
+    Count,
+    Error,
+    Format,
+    GlossaryIds,
+    Mode,
+    PageIn,
+    Percent,
+    Route,
+    Style,
+    Warning,
+)
+
+JobState = Literal[
+    "ready", "running", "waiting", "pausing", "paused", "cancelled", "failed", "completed"
+]
+
+
+class DocumentQuery(PageIn):
+    status: JobState | MISSING = MISSING
+
+    @field_validator("offset", "limit", mode="before")
+    @classmethod
+    def decimal(cls, value):
+        return (
+            int(value)
+            if isinstance(value, str) and value.isascii() and value.isdecimal()
+            else value
+        )
+
+
+class StreamQuery(DTO):
+    run_id: U | MISSING = MISSING
+
+
+class Section(DTO):
+    title: str
+    level: int = Field(ge=1, le=6)
+    first_chunk: N
+    children: list["Section"]
+
+
+class Stats(DTO):
+    math_inline: N
+    math_block: N
+    code: N
+    other: N
+
+
+class Summary(DTO):
+    doc_id: U
+    file_name: str = Field(min_length=1, max_length=255)
+    file_format: Format
+    status: JobState
+    total_chunks: Count
+    completed_chunks: N
+    progress_percent: Percent
+    target_language: Name
+    detected_language_label: str | None
+    run_id: U | None
+    created_at: Time
+    updated_at: Time
+
+
+class Overview(Summary):
+    sections: list[Section]
+    protection: Stats
+    warnings: list[Warning]
+
+
+class Chunk(DTO):
+    chunk_id: U
+    chunk_index: N
+    section_path: list[str]
+    source_markdown: str
+    translated_markdown: str | None
+    status: BlockState
+    retry_count: N
+    error_code: Annotated[ErrorCode, Field(strict=False)] | None
+
+
+class Detail(Overview):
+    chunks: list[Chunk]
+    snapshot: str
+    last_event_id: str | None
+    error: Error | None
+
+
+class LocalFile(DTO):
+    local_path: str = Field(min_length=1, max_length=32767)
+
+
+class Start(DTO):
+    target_language: Name = "auto"
+    source_language: Name = "auto"
+    translation_mode: Mode | None = None
+    model_override: Route | None = None
+    glossary_ids: GlossaryIds = Field(default_factory=list)
+    concurrency: Concurrency | None = None
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len(set(self.glossary_ids)) != len(self.glossary_ids):
+            raise ValueError("duplicate glossary")
+        return self
+
+
+class Resume(DTO):
+    model_override: Route | None = None
+    concurrency: Concurrency | None = None
+
+
+class Retry(DTO):
+    model_override: Route | None = None
+    extra_prompt: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
+
+
+class Control(DTO):
+    doc_id: U
+    run_id: U
+    status: JobState
+
+
+class Export(DTO):
+    format: Literal["markdown", "pdf"]
+    include_language_tag: bool | None = None
+    include_frontmatter: bool = False
+    style: Style | None = None
+
+    @model_validator(mode="after")
+    def check(self):
+        if (
+            self.format == "markdown"
+            and self.style
+            or self.format == "pdf"
+            and self.include_frontmatter
+        ):
+            raise ValueError("invalid export options")
+        return self

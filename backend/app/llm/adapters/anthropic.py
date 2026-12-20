@@ -1,0 +1,68 @@
+from .base import BaseLLMAdapter, combine, finish, protocol, text_value
+
+
+def _stop(reason):
+    return finish(
+        reason,
+        {"end_turn", "stop_sequence", "stop"},
+        {"max_tokens", "model_context_window_exceeded"},
+        {"refusal"},
+    )
+
+
+def _usage(state, data):
+    usage = data.get("usage") or {}
+    state.usage = combine(state.usage, usage.get("input_tokens"), usage.get("output_tokens"))
+
+
+class AnthropicAdapter(BaseLLMAdapter):
+    path = "/messages"
+    cursor_key = "after_id"
+
+    def headers(self):
+        headers = super().headers()
+        headers["anthropic-version"] = "2023-06-01"
+        if self.credentials.api_key:
+            headers["x-api-key"] = self.credentials.api_key
+        return headers
+
+    def payload(self, request, stream):
+        p = request.profile
+        return {
+            "model": p.model_id,
+            "system": request.system,
+            "messages": [m.model_dump() for m in request.messages],
+            "max_tokens": p.max_tokens,
+            "temperature": p.temperature,
+            "top_p": p.top_p,
+            "stream": stream,
+        }
+
+    def consume(self, state, event, data):
+        kind = data.get("type", event)
+        if kind == "message_start":
+            _usage(state, data["message"])
+        elif kind == "content_block_start":
+            block = data["content_block"]
+            state.blocks[data["index"]] = block["type"]
+            if block["type"] == "text":
+                return block.get("text", "")
+        elif kind == "content_block_delta":
+            delta = data["delta"]
+            if state.blocks.get(data["index"]) == "text" and delta["type"] == "text_delta":
+                return delta["text"]
+        elif kind == "content_block_stop":
+            state.blocks.pop(data["index"], None)
+        elif kind == "message_delta":
+            _usage(state, data)
+            _stop(data["delta"].get("stop_reason"))
+        elif kind == "message_stop":
+            state.terminal = True
+        return None
+
+    def complete(self, state, body):
+        _usage(state, body)
+        _stop(body.get("stop_reason"))
+        if not isinstance(body["content"], list):
+            raise protocol()
+        return "".join(text_value(b["text"]) for b in body["content"] if b.get("type") == "text")

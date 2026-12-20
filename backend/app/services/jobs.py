@@ -1,0 +1,367 @@
+"""Document control plane. One scheduling lock per document, no lock across model I/O."""
+
+import asyncio
+import json
+import shutil
+import time
+from collections import Counter, defaultdict
+from contextlib import AsyncExitStack, asynccontextmanager
+from uuid import uuid4
+
+from pydantic import ValidationError
+
+from app.api.schemas.common import Error, Route
+from app.api.schemas.documents import Chunk, Retry, Start, Summary
+from app.api.schemas.preferences import Profile
+from app.api.sse import parse_cursor
+from app.core.errors import AppError
+from app.core.errors import ErrorCode as E
+from app.documents.chunking import Budget, chunk, estimate
+from app.documents.ir import DocumentIR, markdown
+from app.documents.parsers import parse_isolated
+from app.export.markdown import MarkdownAssembler
+from app.prompts.assembler import PromptAssembler, matched_terms
+
+from .runner import FINISHED, Execution
+
+ACTIVE = {"running", "waiting", "pausing"}
+
+
+def check(condition):
+    if not condition:
+        raise AppError(E.E_SYSTEM_CONFLICT)
+
+
+def summary(d):
+    return {
+        **{k: d[k] for k in Summary.model_fields if k in d},
+        "progress_percent": round(100 * d["completed_chunks"] / d["total_chunks"], 2),
+    }
+
+
+def assembler(ir, d):
+    label = d["detected_language_label"]
+    return MarkdownAssembler(ir, f"【{label}】" if label else None)
+
+
+def view(d, chunks, ir, run, detail):
+    data = dict(
+        **summary(d),
+        warnings=d["warnings"],
+        sections=ir.sections(c["block_refs_json"] for c in chunks),
+        protection=ir.stats(),
+    )
+    if detail:
+        # A retry has no authority to retract a committed version while it runs.
+        published = [
+            dict(
+                c,
+                status=c["backup_json"]["status"],
+                translated_markdown=c["backup_json"]["translated_markdown"],
+            )
+            if c["backup_json"]
+            else c
+            for c in chunks
+        ]
+        retry = bool(d["config"] and d["config"].get("retry_chunk_id"))
+        data.update(
+            chunks=[{k: c[k] for k in Chunk.model_fields} for c in chunks],
+            error=d["error"],
+            last_event_id=run.cursor if run else None,
+            snapshot=assembler(ir, d).assemble(
+                published, d["warnings"], prefix_only=d["status"] in ACTIVE and not retry
+            ),
+        )
+    return data
+
+
+class Jobs:
+    def __init__(self, c):
+        self.c = c
+        self.now = c.preferences.now
+        self.locks = defaultdict(asyncio.Lock)
+        self.exports = Counter()
+        self.active = {}
+        self.history = defaultdict(set)
+        self.parse_slots = asyncio.Semaphore(2)
+        self.closed = False
+
+    async def cleanup(self):
+        for folder in self.c.paths.workspaces.iterdir():
+            if not folder.is_dir() or folder.is_symlink() or folder.is_junction():
+                continue
+            if not self.exports[folder.name]:
+                for stage in folder.glob("export-*"):
+                    await asyncio.to_thread(shutil.rmtree, stage, True)
+            file = folder / "upload"
+            if file.is_file() and time.time() - file.stat().st_mtime >= 86400:
+                file.unlink(missing_ok=True)
+
+    async def create(self, name, source):
+        uid = str(uuid4())
+        settings = await self.c.preferences.settings()
+        async with self.parse_slots:
+            ir, warnings = await parse_isolated(name, source)
+            rows = await asyncio.to_thread(
+                chunk, ir, Budget(chunk_tokens=settings.chunk_tokens, context_window=128 << 20)
+            )
+        folder = self.c.paths.workspace(uid)
+        try:
+            if not settings.purge_upload:
+                await asyncio.to_thread((folder / "upload").write_bytes, source)
+            async with self.c.uow(write=True) as tx:
+                await tx.documents.create(uid, name, ir, rows, warnings, self.now())
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return await self.detail(uid, False)
+
+    async def page(self, query):
+        async with self.c.uow() as tx:
+            rows, total = await tx.documents.page(
+                query.model_dump().get("status"), query.offset, query.limit
+            )
+        return {
+            "items": [summary(d) for d in rows],
+            "total": total,
+            "offset": query.offset,
+            "limit": query.limit,
+        }
+
+    async def load(self, uid):
+        async with self.c.uow() as tx:
+            d, chunks = await tx.documents.load(uid)
+        try:
+            ir = DocumentIR.model_validate_json(d.pop("ir_json"))
+        except ValidationError:
+            raise AppError(E.E_DOC_PARSE_FAILED) from None
+        check(
+            ir.file_hash == d["file_hash"]
+            and len(chunks) == d["total_chunks"]
+            and all(c["chunk_index"] == i for i, c in enumerate(chunks))
+        )
+        return d, chunks, ir
+
+    async def detail(self, uid, detail=True):
+        async with self.locks[uid]:
+            d, chunks, ir = await self.load(uid)
+            return view(d, chunks, ir, self.c.sse.runs.get(d["run_id"]), detail)
+
+    async def stream(self, uid, requested, last):
+        if last is not None:
+            parse_cursor(last)
+        async with self.locks[uid]:
+            async with self.c.uow() as tx:
+                rid = (
+                    await tx.documents.one("SELECT run_id FROM document_jobs WHERE id=?", (uid,))
+                )["run_id"]
+            check(rid and requested in (None, rid) and (last is None or last.startswith(rid + ":")))
+            return (await self.c.sse.get(rid).subscribe(last)).response()
+
+    async def configure(self, start, lease, profile, ir):
+        settings = lease.settings
+        terms = []
+        async with self.c.uow() as tx:
+            for gid in start.glossary_ids:
+                rows = await tx.glossaries.all(gid)
+                if not rows:
+                    raise AppError(E.E_SYSTEM_NOT_FOUND)
+                terms.extend(rows[0]["terms"])
+        cfg = {
+            "version": 1,
+            "start": start.model_dump(),
+            "route": lease.route.model_dump(),
+            "profile": profile.model_dump(),
+            "prompt_version": PromptAssembler.version,
+            "terms": terms,
+            "mode": start.translation_mode or settings.translation_mode,
+            "strictness": settings.strictness,
+            "custom_prompt": settings.custom_prompt,
+            "source": start.source_language,
+            "target": start.target_language,
+            "retry_chunk_id": None,
+            "previous_status": None,
+        }
+        prompt = PromptAssembler().assemble(
+            "document",
+            "",
+            mode=cfg["mode"],
+            extra=cfg["custom_prompt"],
+            strictness=cfg["strictness"],
+        )
+        hits = matched_terms("\n".join(map(markdown, ir.blocks)), terms) if terms else []
+        budget = Budget(
+            settings.chunk_tokens,
+            profile.context_window,
+            profile.max_tokens,
+            estimate(prompt.system),
+            estimate(json.dumps(hits, ensure_ascii=False)),
+            min(512, profile.context_window // 20),
+        )
+        return cfg, await asyncio.to_thread(chunk, ir, budget)
+
+    async def start(self, uid, rid, body, chunk_id=None):
+        async with self.locks[uid], AsyncExitStack() as stack:
+            check(
+                not self.closed
+                and not self.c.shutdown.is_set()
+                and uid not in self.active
+                and not self.exports[uid]
+            )
+            d, chunks, ir = await self.load(uid)
+            state = d["status"]
+            cfg = d["config"]
+            retry = None
+            if isinstance(body, Retry):
+                check(state in ("completed", "paused", "failed"))
+                retry = next((c for c in chunks if c["chunk_id"] == chunk_id), None)
+                if retry is None:
+                    raise AppError(E.E_SYSTEM_NOT_FOUND)
+                check(retry["status"] in FINISHED | {"failed"})
+            elif isinstance(body, Start):
+                check(state == "ready" or state == "paused" and body.model_dump() == cfg["start"])
+            else:
+                check(state in ("paused", "failed"))
+            route = body.model_override
+            if cfg and (not route or isinstance(body, Start)):
+                route = Route.model_validate(cfg["route"])
+            lease = await stack.enter_async_context(
+                self.c.preferences.lease_provider(
+                    route.provider_id if route else None,
+                    task_type="document",
+                    model_id=route.model_id if route else None,
+                )
+            )
+            if not lease.provider.is_local and not lease.credentials.api_key:
+                raise AppError(E.E_AUTH_API_KEY_MISSING)
+            profile = next(p for p in lease.provider.models if p.model_id == lease.route.model_id)
+            if state == "ready":
+                cfg, chunks = await self.configure(body, lease, profile, ir)
+                for c in chunks:
+                    c.update(
+                        status="pending",
+                        retry_count=0,
+                        translated_markdown=None,
+                        error_code=None,
+                        usage_json=None,
+                        backup_json=None,
+                    )
+                d.update(config=cfg, total_chunks=len(chunks), target_language=body.target_language)
+            else:
+                check(
+                    cfg["version"] == 1
+                    and cfg["prompt_version"] == PromptAssembler.version
+                    and sum(c["status"] in FINISHED for c in chunks) == d["completed_chunks"]
+                )
+                if body.model_override and not isinstance(body, Start):
+                    if not retry:
+                        cfg.update(route=lease.route.model_dump(), profile=profile.model_dump())
+                else:
+                    profile = Profile.model_validate(cfg["profile"])
+            if retry:
+                retry["backup_json"] = {
+                    "status": retry["status"],
+                    "translated_markdown": retry["translated_markdown"],
+                    "usage": retry["usage_json"],
+                    "error_code": retry["error_code"],
+                }
+                retry["retry_count"] += 1
+            cfg.update(retry_chunk_id=chunk_id, previous_status=state if retry else None)
+            if not retry and body.concurrency:
+                cfg["start"]["concurrency"] = body.concurrency
+            concurrency = cfg["start"]["concurrency"] or lease.settings.doc_concurrency
+            old = d["run_id"]
+            d.update(status="running", run_id=rid, error=None)
+            run = self.c.sse.create(rid)
+            try:
+                execution = Execution(
+                    self,
+                    d,
+                    chunks,
+                    ir,
+                    lease,
+                    profile,
+                    run,
+                    concurrency,
+                    retry,
+                    getattr(body, "extra_prompt", None),
+                )
+                async with self.c.uow(write=True) as tx:
+                    if state == "ready":
+                        await tx.documents.replace(uid, chunks, self.now())
+                    await tx.documents.save_job(d, old, self.now())
+                    if retry:
+                        await tx.documents.save_chunk(retry, d, self.now())
+            except BaseException:
+                self.c.sse.remove(rid)
+                raise
+            self.active[uid] = execution
+            self.history[uid].add(rid)
+            execution.task = asyncio.create_task(execution.drive(stack.pop_all()))
+            return {"doc_id": uid, "run_id": rid, "status": "running"}
+
+    async def control(self, uid, cancel=False):
+        async with self.locks[uid]:
+            job = self.active.get(uid)
+            if job:
+                d = job.doc
+                check(d["status"] in ("running", "waiting") or cancel and d["status"] == "pausing")
+                if cancel:
+                    job.stop("cancelled")
+                else:
+                    await job.transition("pausing")
+                    job.stop("paused")
+            else:
+                d, _chunks, _ = await self.load(uid)
+                check(cancel and d["status"] in ("paused", "cancelled"))
+                if d["status"] == "paused":
+                    d["status"] = "cancelled"
+                    d["error"] = Error.from_exception(
+                        AppError(E.E_SYSTEM_CANCELLED), d["run_id"]
+                    ).model_dump(mode="json")
+                    async with self.c.uow(write=True) as tx:
+                        await tx.documents.save_job(d, d["run_id"], self.now())
+                        await tx.documents.execute(
+                            "UPDATE document_chunks SET status='cancelled',updated_at=? WHERE doc_id=? AND status NOT IN ('completed','preserved')",
+                            (self.now(), uid),
+                        )
+            result = {
+                "doc_id": uid,
+                "run_id": d["run_id"],
+                "status": "cancelled" if cancel else "pausing",
+            }
+        if cancel and job:
+            await asyncio.shield(job.task)
+        return result
+
+    @asynccontextmanager
+    async def export(self, uid):
+        async with self.locks[uid]:
+            d, chunks, ir = await self.load(uid)
+            check(d["status"] == "completed")
+            self.exports[uid] += 1
+        try:
+            a = assembler(ir, d)
+            yield d, ir, a, a.assemble(chunks, d["warnings"]), chunks
+        finally:
+            self.exports[uid] -= 1
+
+    async def delete(self, uid):
+        async with self.locks[uid]:
+            check(uid not in self.active and not self.exports[uid])
+            async with self.c.uow(write=True) as tx:
+                d = await tx.documents.one("SELECT status FROM document_jobs WHERE id=?", (uid,))
+                check(d["status"] not in ACTIVE)
+                await asyncio.to_thread(shutil.rmtree, self.c.paths.workspace(uid))
+                await tx.documents.execute("DELETE FROM document_jobs WHERE id=?", (uid,))
+            for rid in self.history.pop(uid, ()):
+                self.c.sse.remove(rid)
+            self.exports.pop(uid, None)
+
+    async def close(self):
+        self.closed = True
+        jobs = list(self.active.values())
+        for job in jobs:
+            async with self.locks[job.uid]:
+                job.stop("shutdown")
+        await asyncio.gather(*(j.task for j in jobs), return_exceptions=True)

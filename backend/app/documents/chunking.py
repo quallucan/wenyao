@@ -1,0 +1,210 @@
+import re
+from dataclasses import dataclass
+from uuid import uuid4
+
+from app.core.errors import AppError
+from app.core.errors import ErrorCode as E
+
+from .protection import pieces, protect
+
+SENTENCE = re.compile(r"(?<=[。！？])|(?<=[.?!])(?=\s+\S)")
+PAIR = re.compile(
+    r"([一-鿿]{2,24})[（(]([a-zA-Z][\w -]{1,64})[）)]|([A-Za-z][\w -]{1,64})[（(]([一-鿿]{2,24})[）)]"
+)
+
+
+def estimate(text):
+    return len(text.encode("utf-8"))
+
+
+@dataclass(frozen=True)
+class Budget:
+    chunk_tokens: int = 2000
+    context_window: int = 128000
+    max_tokens: int = 4096
+    prompt_overhead: int = 1600
+    glossary_tokens: int = 0
+    context_tokens: int = 0
+    estimator: str = "utf8-bytes"
+
+    @property
+    def hard(self):
+        return (
+            self.context_window * 9 // 10
+            - self.max_tokens
+            - self.prompt_overhead
+            - self.glossary_tokens
+            - self.context_tokens
+        )
+
+    @property
+    def target(self):
+        return min(self.hard, self.chunk_tokens)
+
+
+def split_points(block, parts, text):
+    if block.kind == "paragraph":
+        for pos, raw, kind, _ in parts:
+            if not kind:
+                for match in SENTENCE.finditer(raw):
+                    yield pos + match.end()
+    elif block.kind == "list":
+        for m in re.finditer(r"\n(?= *(?:- |\d+\. ))", text):
+            yield m.start()
+    elif block.kind == "table":
+        for pos, _, _, slot in parts:
+            if slot.endswith(":open") and int(slot.split(":")[0]) >= max(1, block.header_rows):
+                yield pos
+
+
+def chunk(ir, budget=Budget()):
+    result = []
+    cache = {}
+    refs = []
+    size = 0
+
+    def flush():
+        nonlocal refs, size
+        if not refs:
+            return
+        p = protect(ir, refs, cache)
+        if len(result) >= 10000:
+            raise AppError(E.E_DOC_FILE_TOO_LARGE)
+        result.append(
+            {
+                "chunk_id": str(uuid4()),
+                "chunk_index": len(result),
+                "section_path": ir.blocks[refs[0]["block_id"] - 1].section_path,
+                "source_markdown": p.source,
+                "protected_placeholders_json": p.mapping,
+                "block_refs_json": refs,
+            }
+        )
+        refs = []
+        size = 0
+
+    for b in ir.blocks:
+        parts = cache[b.id] = list(pieces(b))
+        text = "".join(s for _, s, _, _ in parts)
+        # Account for the substituted token, L6 checklist and reinforced checklist.
+        # A long indivisible source still must fit the hard source budget.
+        extra = [
+            (pos, max(0, 3 * (len(kind) + 10) + 8 - estimate(raw)))
+            for pos, raw, kind, _ in parts
+            if kind
+        ]
+        cost = estimate(text) + sum(amount for _, amount in extra)
+        target = budget.target
+        hard = budget.hard - estimate(" > ".join(b.section_path))
+        if b.kind in (
+            "heading",
+            "table",
+            "list",
+            "raw",
+            "code_block",
+            "math_block",
+        ) or size + cost + 2 > min(target, hard):
+            flush()
+        points = [] if cost <= target else list(split_points(b, parts, text))
+        header = points[0] if b.kind == "table" and points else 0
+        # A virtual header always travels with at least one complete body row.
+        if header:
+            points.pop(0)
+        header_cost = estimate(text[:header]) + sum(n for pos, n in extra if pos < header)
+        start = 0
+        last = 0
+        marker = 0
+        for end in sorted(set(points + [len(text)])):
+            if not end or end <= last:
+                continue
+            n = estimate(text[last:end])
+            while marker < len(extra) and extra[marker][0] < end:
+                n += extra[marker][1]
+                marker += 1
+            if last > start and size + n > min(target, hard):
+                refs.append({"block_id": b.id, "start": start, "end": last})
+                flush()
+                start = last
+                if header:
+                    refs.append({"block_id": b.id, "start": 0, "end": header})
+                    size = header_cost
+                elif b.kind == "list":
+                    start += 1
+                    n -= 1
+            if size + n > hard:
+                raise AppError(E.E_LLM_CONTEXT_OVERFLOW)
+            size += n
+            last = end
+        refs.append({"block_id": b.id, "start": start, "end": len(text)})
+        size += 2
+        if b.kind in ("list", "raw", "table", "code_block", "math_block"):
+            flush()
+    flush()
+    return result
+
+
+def chains(chunks, ir):
+    groups = []
+    previous = None
+    for c in chunks:
+        first = c["block_refs_json"][0]["block_id"]
+        if not groups or c["section_path"] != previous or ir.blocks[first - 1].kind == "heading":
+            groups.append([])
+        groups[-1].append(c["chunk_index"])
+        previous = c["section_path"]
+    return groups
+
+
+def context(text):
+    return [s.strip() for s in SENTENCE.split(text or "") if s.strip()][-2:]
+
+
+def visible_text(row):
+    """Never reintroduce a restored code block, URL or formula in L5 or term memory."""
+    if row["status"] != "completed":
+        return ""
+    text = row["translated_markdown"]
+    pos = 0
+    visible = []
+    for entry in row.get("protected_placeholders_json", ()):
+        index = text.find(entry["raw"], pos)
+        if index < 0:
+            return ""
+        visible.append(text[pos:index])
+        pos = index + len(entry["raw"])
+    visible.append(text[pos:])
+    return " ".join(visible).strip()
+
+
+def memory(chunks, terms, previous=()):
+    explicit = {t["source"]: t["target"] for t in terms}
+    learned = {t["source"]: t for t in previous}
+    conflicts = []
+    for c in chunks:
+        if c["status"] not in ("completed", "preserved"):
+            break
+        if c["status"] != "completed":
+            continue
+        raw = c["source_markdown"]
+        for m in PAIR.finditer(visible_text(c)):
+            a, b = m[1] or m[3], m[2] or m[4]
+            if (a in raw) == (b in raw):
+                continue
+            source, target = (a, b) if a in raw else (b, a)
+            if source in explicit or source in learned:
+                if target != explicit.get(source, learned.get(source, {}).get("target")):
+                    conflicts.append(
+                        {
+                            "code": "LANGUAGE_UNCERTAIN",
+                            "message": f"第 {c['chunk_index'] + 1} 块术语「{source}」译法不一致。",
+                            "chunk_index": c["chunk_index"],
+                        }
+                    )
+                continue
+            learned[source] = {
+                "source": source,
+                "target": target,
+                "note": "",
+                "first_chunk": c["chunk_index"],
+            }
+    return list(learned.values()), conflicts
