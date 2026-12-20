@@ -52,6 +52,9 @@ final class CapturingAdapter implements HttpClientAdapter {
     } else if (path.endsWith('/export')) {
       type = 'application/pdf';
       payload = '%PDF-1.7';
+    } else if (path.contains('/pages/')) {
+      type = 'image/png';
+      payload = 'real-png-bytes';
     } else if (path.endsWith('/test')) {
       payload = {
         'ok': true,
@@ -178,6 +181,13 @@ void main() {
       last('/documents/doc/export').receiveTimeout,
       const Duration(seconds: 120),
     );
+
+    final pageBytes = await client.fetchDocumentPageImage('doc', 3, dpi: 160);
+    expect(utf8.decode(pageBytes), 'real-png-bytes');
+    final pageRequest = last('/documents/doc/pages/3');
+    expect(pageRequest.responseType, ResponseType.bytes);
+    expect(pageRequest.headers['Accept'], 'image/png');
+    expect(pageRequest.queryParameters, {'dpi': 160});
 
     await client.translateWord(const WordRequest(query: 'spin', stream: false));
     expect(

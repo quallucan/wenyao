@@ -24,10 +24,12 @@ DocumentDetail detail({
   String snapshot = '',
   String runId = run,
   String translated = 'committed',
+  bool sourcePdf = false,
+  String pageTranslation = 'committed page',
 }) => DocumentDetail.fromJson({
   'doc_id': doc,
-  'file_name': 'a.txt',
-  'file_format': 'txt',
+  'file_name': sourcePdf ? 'a.pdf' : 'a.txt',
+  'file_format': sourcePdf ? 'pdf' : 'txt',
   'status': status.name,
   'total_chunks': 1,
   'completed_chunks': status == JobState.completed ? 1 : 0,
@@ -55,6 +57,19 @@ DocumentDetail detail({
   'snapshot': snapshot,
   'last_event_id': cursor,
   'error': null,
+  if (sourcePdf) ...{
+    'page_count': 1,
+    'has_source_pdf': true,
+    'pages': [
+      {
+        'page': 1,
+        'translated_markdown': pageTranslation,
+        'figures': <Object?>[],
+        'cross_page_from_prev': false,
+        'cross_page_to_next': false,
+      },
+    ],
+  },
 });
 
 MetaSseEvent metaEvent(String runId) => MetaSseEvent(
@@ -411,6 +426,79 @@ void main() {
         'recovered',
       );
       verifyNever(() => api.resumeDocument(any(), any()));
+    },
+  );
+
+  test(
+    'PDF import loads Detail and Done refreshes committed page views',
+    () async {
+      var detailCalls = 0;
+      when(
+        () => api.documentDetail(doc, cancelToken: any(named: 'cancelToken')),
+      ).thenAnswer((_) async {
+        detailCalls++;
+        return detail(
+          status: detailCalls == 1 ? JobState.ready : JobState.completed,
+          sourcePdf: true,
+          pageTranslation: 'committed page $detailCalls',
+        );
+      });
+      when(
+        () => api.startDocument(
+          doc,
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) async => const DocumentControlResponse(
+          docId: doc,
+          runId: run,
+          status: JobState.running,
+        ),
+      );
+      when(
+        () => api.streamDocument(
+          doc,
+          runId: any(named: 'runId'),
+          lastEventId: any(named: 'lastEventId'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
+        (_) => Stream.fromIterable([
+          deltaEvent(run, 'streaming'),
+          doneEvent(run, 'final snapshot'),
+        ]),
+      );
+      final container = testContainer(readySession(client: api));
+      final controller = container.read(
+        documentJobControllerProvider(doc).notifier,
+      );
+
+      controller.setOverview(detail(status: JobState.ready, sourcePdf: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(detailCalls, 1);
+      expect(
+        container
+            .read(documentJobControllerProvider(doc))
+            .detail
+            ?.pages
+            .single
+            .translatedMarkdown,
+        'committed page 1',
+      );
+
+      await controller.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(detailCalls, 3);
+      expect(
+        container
+            .read(documentJobControllerProvider(doc))
+            .detail
+            ?.pages
+            .single
+            .translatedMarkdown,
+        'committed page 3',
+      );
     },
   );
 }

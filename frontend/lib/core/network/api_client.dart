@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/core/network/request_context.dart';
@@ -224,6 +226,31 @@ class ApiClient {
     DocumentDetail.fromJson,
     cancelToken: cancelToken,
   );
+  Future<Uint8List> fetchDocumentPageImage(
+    String docId,
+    int pageNumber, {
+    int dpi = 150,
+  }) async {
+    final response = await _raw<dynamic>(
+      'GET',
+      '/documents/$docId/pages/$pageNumber',
+      query: {'dpi': dpi},
+      options: context.options(
+        responseType: ResponseType.bytes,
+        headers: const {'Accept': 'image/png'},
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+    if (response.statusCode != 200) throw ApiException.fromResponse(response);
+    final data = response.data;
+    if (data is Uint8List) return data;
+    if (data is List<int>) return Uint8List.fromList(data);
+    throw ApiException(
+      'Invalid PDF page image response',
+      statusCode: response.statusCode,
+    );
+  }
+
   Future<DocumentControlResponse> startDocument(
     String docId,
     DocumentStartRequest request, {
