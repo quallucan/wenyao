@@ -250,7 +250,9 @@ class Execution:
     async def translate(self, c, previous):
         cfg = self.cfg
         p = protect(self.ir, c["block_refs_json"])
-        if p.mapping != c["protected_placeholders_json"] or p.source != c["source_markdown"]:
+        if p.source != c["source_markdown"] or not p.matches_mapping(
+            c["protected_placeholders_json"]
+        ):
             raise AppError(E.E_DOC_PARSE_FAILED)
         if p.pure:
             return p.source, "completed", EMPTY_USAGE, []

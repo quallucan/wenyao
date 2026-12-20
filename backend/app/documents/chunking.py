@@ -53,7 +53,8 @@ def split_points(block, parts, text):
             yield m.start()
     elif block.kind == "table":
         for pos, _, _, slot in parts:
-            if slot.endswith(":open") and int(slot.split(":")[0]) >= max(1, block.header_rows):
+            # The leading newline belongs to the next row, not the virtual header.
+            if slot.endswith(":break") and int(slot.split(":")[0]) >= max(1, block.header_rows):
                 yield pos
 
 
@@ -166,10 +167,18 @@ def visible_text(row):
     text = row["translated_markdown"]
     pos = 0
     visible = []
-    for entry in row.get("protected_placeholders_json", ()):
+    mapping = row.get("protected_placeholders_json", ())
+    for entry in mapping:
         index = text.find(entry["raw"], pos)
         if index < 0:
-            return ""
+            # A verified inline translation can have a different marker order.
+            # Remove longer slices first so a citation inside code cannot mask
+            # the separate citation. Drop context if any slice is unaccounted for.
+            for raw in sorted((item["raw"] for item in mapping), key=len, reverse=True):
+                if raw not in text:
+                    return ""
+                text = text.replace(raw, " ", 1)
+            return text.strip()
         visible.append(text[pos:index])
         pos = index + len(entry["raw"])
     visible.append(text[pos:])

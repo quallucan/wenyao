@@ -13,6 +13,9 @@ RAW = re.compile(
     r"|(?P<CODE_INLINE>`[^`\n]+`)"
 )
 PREFIX = re.compile(r"^(?:#{1,6} |(?:> )+| *(?:[-*+] |\d+\. ))")
+INLINE = ("[[MATH_INLINE_", "[[CODE_INLINE_", "[[URL_", "[[REF_")
+CELL = re.compile(r"(\[\[CELL_[0-9]{3,}\]\])")
+PIPE = re.compile(r"(?<!\\)(?:\\\\)*\|")
 
 
 def pieces(block):
@@ -33,10 +36,44 @@ def pieces(block):
 
 
 def structure(text):
-    return [
-        (m[0] if (m := PREFIX.match(line)) else "", TOKEN.findall(line))
-        for line in text.split("\n")
-    ]
+    """Inline markers may move only within one line and between the same fixed anchors."""
+    lines = []
+    for line in text.split("\n"):
+        prefix = PREFIX.match(line)
+        anchors = []
+        groups = [Counter()]
+        for token in TOKEN.findall(line):
+            if token.startswith(INLINE):
+                groups[-1][token] += 1
+            else:
+                anchors.append(token)
+                groups.append(Counter())
+        lines.append((prefix[0] if prefix else "", bool(line.strip()), anchors, groups))
+    return lines
+
+
+def normalize_table(masked, value):
+    expected = masked.split("\n")
+    rows = value.split("\n")
+    if len(rows) != len(expected) or PIPE.search(value):
+        return None
+    for i, row in enumerate(rows):
+        # Compare every marker (including inline ones) in its original row and cell.
+        if TOKEN.findall(row) != TOKEN.findall(expected[i]):
+            return None
+        parts = CELL.split(row)
+        # Outside the outer CELL markers there is no translatable text. A separator
+        # row has only one marker and therefore no interior gaps at all.
+        if len(parts) < 3 or parts[0] or parts[-1]:
+            return None
+        for j in range(2, len(parts) - 1, 2):
+            parts[j] = parts[j].strip(" \t")
+        rows[i] = "".join(parts)
+    return "\n".join(rows)
+
+
+def table_shape(text):
+    return [len(PIPE.findall(line)) for line in text.split("\n")]
 
 
 @dataclass
@@ -53,12 +90,30 @@ class Protected:
     def pure(self):
         return not re.search(r"[^\W_]", TOKEN.sub("", self.masked))
 
+    def matches_mapping(self, stored):
+        if self.mapping == stored:
+            return True
+        # Existing IR v1 checkpoints included each table line break in the next
+        # CELL's raw bytes. The GFM offsets and every other field must still match.
+        if not any(e["slot"] == "separator" for e in self.mapping):
+            return False
+        legacy = [
+            dict(e, raw="\n" + e["raw"])
+            if e["slot"] == "separator" or (e["slot"].endswith(":open") and e["slot"] != "0:open")
+            else e
+            for e in self.mapping
+        ]
+        return legacy == stored
+
     def restore(self, value):
-        if (
-            not value.strip()
-            or TOKEN.findall(value) != self.ids
-            or structure(value) != structure(self.masked)
-        ):
+        if not value.strip():
+            return None
+        table = any(e["token"].startswith("[[CELL_") for e in self.mapping)
+        if table:
+            value = normalize_table(self.masked, value)
+            if value is None:
+                return None
+        elif structure(value) != structure(self.masked):
             return None
         residual = TOKEN.sub("", value)
         if "[[" in residual or "]]" in residual:
@@ -66,35 +121,22 @@ class Protected:
         original = TOKEN.sub("", self.masked)
         if any(residual.count(c) != original.count(c) for c in ("`", "$", "|")):
             return None
-        table = any(e["token"].startswith("[[CELL_") for e in self.mapping)
-        if table:
-            # CELL separators include pipes and line breaks. Text outside the outer
-            # separators, or in the separator row, would silently change the grid.
-            if not value.startswith(self.ids[0]) or not value.endswith(self.ids[-1]):
-                return None
-            gaps = TOKEN.split(value)
-            for i, e in enumerate(self.mapping):
-                if e["slot"] == "separator" and (gaps[i] or gaps[i + 1]):
-                    return None
-                if i and e["slot"].endswith(":open") and gaps[i]:
-                    return None
+        # Consume each exact token once, in translated order. Append the original
+        # slices directly so source literals that look like markers are never rescanned.
+        remaining = {e["token"]: e["raw"] for e in self.mapping}
         parts = []
         start = 0
-        for m, entry in zip(TOKEN.finditer(value), self.mapping, strict=True):
-            parts.extend((value[start : m.start()], entry["raw"]))
+        for m in TOKEN.finditer(value):
+            raw = remaining.pop(m[0], None)
+            if raw is None:
+                return None
+            parts.extend((value[start : m.start()], raw))
             start = m.end()
+        if remaining:
+            return None
         parts.append(value[start:])
         result = "".join(parts)
-        if table:
-
-            def shape(text):
-                return [len(re.findall(r"(?<!\\)\|", line)) for line in text.split("\n")]
-
-            if shape(self.source) != shape(result):
-                return None
-        if any(
-            x.encode() != e["raw"].encode() for x, e in zip(parts[1::2], self.mapping, strict=True)
-        ):
+        if table and table_shape(self.source) != table_shape(result):
             return None
         return result
 

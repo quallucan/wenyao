@@ -51,6 +51,40 @@ def test_layers_and_terms():
     assert '"uncertainty":null' in a.assemble("document", "x", probe=True).system
 
 
+@pytest.mark.parametrize(
+    "task, target, expected",
+    [
+        ("word", "德语", ("<原中文单词> -> 【德语】", "释义内容必须使用 德语 撰写", "宽式 IPA")),
+        ("text", "德语", ("【德语】 <德语译文>",)),
+        ("text", "法语", ("【<判断出的语言> -> 法语】 <法语译文>",)),
+        ("text", "中文", ("【<判断出的语言>】 <中文翻译>", "严禁输出其他目标语")),
+        ("text", "ZH-CN", ("【<判断出的语言>】 <中文翻译>",)),
+        ("text", "Chinese", ("【<判断出的语言>】 <中文翻译>",)),
+        ("document", "日语", ('所有可译正文均必须严格翻译为 "日语"',)),
+    ],
+)
+def test_explicit_target_overrides_defaults_and_suffix(task, target, expected):
+    prompt = PromptAssembler().assemble(task, "哈密顿量（英语）", target=target, suffix="英语")
+    rule = prompt.layers[2]
+    assert "【强制目标语言覆写】" in rule and f'必须严格翻译/释义为 "{target}"' in rule
+    assert "否则中文译为英语" not in rule and "auto 时" not in rule and "尾注候选" not in rule
+    assert all(fragment in rule for fragment in expected)
+    assert prompt.layers[5].endswith(
+        f'最终核对：输出目标语言必须为 "{target}"，不得输出默认英语/中文。'
+    )
+
+
+def test_auto_target_and_probe_keep_their_routing_rules():
+    assembler = PromptAssembler()
+    auto = assembler.assemble("text", "哈密顿量（德语）", suffix="德语")
+    assert "否则中文译为英语" in auto.layers[2] and '尾注候选为 "德语"' in auto.layers[2]
+    assert "最终核对" not in auto.layers[5]
+    assert "auto 时中文译为英语" in assembler.assemble("document", "x").layers[2]
+    probe = assembler.assemble("document", "x", target="法语", probe=True)
+    assert "强制目标语言覆写" in probe.layers[2] and "所有可译正文" not in probe.layers[2]
+    assert probe.layers[5].endswith("只返回指定 JSON。") and "最终核对" not in probe.layers[5]
+
+
 def test_suffix_matrix(app):
     resolver = SuffixResolver(app.state.container.catalog)
     for raw in (
