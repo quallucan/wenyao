@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -53,7 +54,8 @@ def _copy(source: Path, target: Path):
 
 def _config(connection):
     config = Config()
-    config.set_main_option("script_location", str(ROOT / "migrations").replace("%", "%%"))
+    migrations = Path(getattr(sys, "_MEIPASS", ROOT)) / "migrations"
+    config.set_main_option("script_location", str(migrations).replace("%", "%%"))
     config.attributes["connection"] = connection
     return config
 

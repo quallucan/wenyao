@@ -109,6 +109,7 @@ def test_packaged_resources(paths, tmp_path, monkeypatch):
     runpy.run_path(str(ROOT / "backend/packaging/resource_manifest.py"))["build"](root)
     monkeypatch.setattr(sys, "_MEIPASS", str(root), raising=False)
     assert paths.resource("languages.json") == catalog
+    assert paths.resource("assets/languages.json") == catalog
     catalog.write_bytes(b"{}")
     with pytest.raises(ValueError, match="hash"):
         paths.resource("languages.json")
@@ -189,15 +190,36 @@ def test_reported_launcher_pid(monkeypatch):
         validate_parent(parent_pid)
 
 
-@pytest.mark.parametrize("shutdown", ["eof", "http"])
+FROZEN_EXE = ROOT / "backend/dist/ai-translator-backend/ai-translator-backend.exe"
+
+
+@pytest.mark.parametrize(
+    "shutdown",
+    [
+        "eof",
+        "http",
+        pytest.param(
+            "frozen",
+            marks=pytest.mark.skipif(
+                sys.platform != "win32" or not FROZEN_EXE.is_file(), reason="Build sidecar first"
+            ),
+        ),
+    ],
+)
 def test_sidecar(tmp_path, shutdown):
     env = os.environ.copy()
     for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
         env[name] = str(tmp_path)
+    frozen = shutdown == "frozen"
+    if frozen:
+        env.pop("PYTHONPATH", None)
+        env.pop("PYTHONHOME", None)
+        env.pop("VIRTUAL_ENV", None)
+        env["PATH"] = str(Path(env["SYSTEMROOT"]) / "System32")
+        env["APPDATA"] = str(tmp_path / "Roaming")
+        env["LOCALAPPDATA"] = str(tmp_path / "Local")
     cmd = [
-        sys.executable,
-        "-m",
-        "app.main",
+        *([FROZEN_EXE] if frozen else [sys.executable, "-m", "app.main"]),
         "--mode",
         "sidecar",
         "--host",
@@ -211,7 +233,7 @@ def test_sidecar(tmp_path, shutdown):
     p = subprocess.Popen(
         cmd,
         env=env,
-        cwd=ROOT / "backend",
+        cwd=tmp_path if frozen else ROOT / "backend",
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -221,7 +243,8 @@ def test_sidecar(tmp_path, shutdown):
         p.stdin.flush()
         result = queue.Queue()
         threading.Thread(target=lambda: result.put(p.stdout.readline()), daemon=True).start()
-        line = result.get(timeout=10)
+        line = result.get(timeout=30 if frozen else 10)
+        assert line, p.stderr.read().decode(errors="replace")
         ready = json.loads(line)
         assert line.endswith(b"\n") and b"\r" not in line
         assert ready == {
@@ -238,9 +261,23 @@ def test_sidecar(tmp_path, shutdown):
         with httpx.Client(
             base_url=f"http://127.0.0.1:{ready['port']}" + BASE, trust_env=False
         ) as c:
-            assert c.get("/health", headers=headers()).status_code == 200
+            health = c.get("/health", headers=headers())
+            assert health.status_code == 200
+            if frozen:
+                assert health.json()["status"] == "ready"
+                assert health.json()["db"] == "ok"
+                assert health.json()["typst_available"] is True
+                catalog = c.get("/languages/catalog", headers=headers())
+                assert catalog.status_code == 200 and len(catalog.json()["items"]) == 138
+                upload = c.post(
+                    "/documents",
+                    headers=headers(),
+                    files={"file": ("paper.md", b"# Test\n\nQuantum mechanics.")},
+                    timeout=30,
+                )
+                assert upload.status_code == 201, upload.text
             assert c.get("/health", headers={**headers(), "Host": "testserver"}).status_code == 403
-            if shutdown == "http":
+            if shutdown != "eof":
                 assert c.post("/system/shutdown", headers=headers()).status_code == 202
             else:
                 p.stdin.close()
