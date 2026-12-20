@@ -7,10 +7,20 @@ import pymupdf as fitz
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
-from app.documents.ir import Builder, Inline, inline
+from app.documents.ir import Builder, Inline, inline, inline_text
 
 NUMBERED = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+")
-CAPTION = re.compile(r"(?:Fig(?:ure)?\.?|Table|图|表)\s*\d+", re.IGNORECASE)
+CAPTION = re.compile(
+    r"^((?:(?:Extended Data|Supplementary)\s+)?Fig(?:ure)?\.?|Table|图|表)"
+    r"\s*(S?\d+[A-Za-z]?)(?:\s*[.:：—–-]|\s+\([A-Za-z]\))",
+    re.IGNORECASE,
+)
+FIGURE_REFERENCE = re.compile(
+    r"^(?:Fig(?:ure)?\.?|Table)\s*S?\d+[A-Za-z]?\s+(?:shows?|plots?|illustrates?|lists?)\b",
+    re.IGNORECASE,
+)
+MARGIN = re.compile(r"Downloaded from|doi:|https?://doi.org/|\d{1,2}:\d{2}", re.IGNORECASE)
+VERB = re.compile(r"\b(?:is|was|are|were|has|have|show[s]?|plot[s]?|can|will|we)\b", re.IGNORECASE)
 RELATION = re.compile(r"(?<!\S)\S{1,30}\s*[=≈≤≥≪≫]\s*\S+")
 PROSE = re.compile(r"[A-Za-z]{4,}|[\u4e00-\u9fff]{2,}")
 
@@ -71,11 +81,14 @@ def columns(lines, start, width):
     if len(lines) < 6:
         return lines
     best = None
-    for i in range(35, 66):
+    for i in range(22, 80):
         x = start + i * width / 100
-        left = [a for a in lines if a.box[2] <= x - width * 0.015]
-        right = [a for a in lines if a.box[0] >= x + width * 0.015]
+        left = [a for a in lines if a.box[2] <= x - width * 0.005]
+        right = [a for a in lines if a.box[0] >= x + width * 0.005]
         if min(len(left), len(right)) < 3 or len(left) + len(right) < 0.65 * len(lines):
+            continue
+        # A few equation fragments at the edge of a real column aren't a subcolumn.
+        if any(sum(a.box[2] - a.box[0] >= width * 0.1 for a in side) < 3 for side in (left, right)):
             continue
         score = (len(left) + len(right), min(len(left), len(right)), -abs(i - 50))
         if best is None or score > best[0]:
@@ -206,6 +219,157 @@ def merge_headings(lines, levels):
         yield pending
 
 
+def caption_label(text):
+    if match := CAPTION.match(text):
+        prefix = re.sub(r"Fig(?:ure)?\.?$", "Fig.", match[1], flags=re.IGNORECASE)
+        if prefix.lower() == "table":
+            prefix = "Table"
+        return f"{prefix} {match[2]}"
+    return None
+
+
+def graphic_boxes(page, drawings, grids, lines):
+    images = [fitz.Rect(i["bbox"]) for i in page.get_image_info(xrefs=True)]
+    vectors = page.cluster_drawings(drawings=drawings) if drawings else []
+    boxes = [
+        r
+        for r in images + [v for v in vectors if v.get_area() >= 4000]
+        if not any(g.intersects(r) for g in grids) and r.get_area() < page.rect.get_area() * 0.9
+    ]
+    # Panel letters often sit just outside a plot frame or between two plots.
+    # Extend only over the graphics immediately above a caption, not adjacent columns.
+    zones = []
+    for a in lines:
+        if not CAPTION.match(a.text):
+            continue
+        x, y, right, _ = a.box
+        band = [r for r in boxes if x - 8 <= (r.x0 + r.x1) / 2 <= right + 8 and r.y1 <= y + 2]
+        top = y
+        for r in sorted(band, key=lambda r: -r.y1):
+            if top - r.y1 > 40:
+                break
+            top = min(top, r.y0)
+        if top < y:
+            zones.append(fitz.Rect(x - 4, top - 10, right + 4, y))
+    return boxes + zones
+
+
+def graphic_label(a, boxes):
+    if (
+        a.cells
+        or len(a.text) > 25
+        or CAPTION.match(a.text)
+        or VERB.search(a.text)
+        or a.text.endswith((".", "?", "!", "。", "！", "？", ":", "："))
+    ):
+        return False
+    x, y, right, bottom = a.box
+    return any(r.contains(((x + right) / 2, (y + bottom) / 2)) for r in boxes)
+
+
+def append_content(content, more, soft):
+    if content[-1].kind == more[0].kind == "text":
+        content[-1] = inline(join_text(content[-1].raw, more[0].raw, soft))
+        content.extend(more[1:])
+    else:
+        if not soft:
+            content.append(inline(" "))
+        content.extend(more)
+
+
+def separate_captions(lines, body):
+    # Extract by spatial band *before* column ordering. A wide caption can span
+    # a different gutter from the columns of text higher up the same page.
+    ordered = sorted(lines, key=lambda a: (a.box[1], a.box[0]))
+    stream_order = {id(a): n for n, a in enumerate(lines)}
+    taken = set()
+    captions = []
+    for index, cap in enumerate(ordered):
+        label = caption_label(cap.text)
+        if not label or id(cap) in taken:
+            continue
+        band = fitz.Rect(cap.box)
+        height = max(band.height, cap.size)
+        group = [cap]
+        taken.add(id(cap))
+        for a in ordered[index + 1 :]:
+            x, y, right, _ = a.box
+            if y - band.y1 > 2.2 * height:
+                break
+            if id(a) in taken or (abs(x - band.x0) > 24 and (right <= band.x0 or x >= band.x1)):
+                continue
+            if a.text == cap.text and fitz.Rect(a.box).intersects(band):
+                taken.add(id(a))
+                continue
+            if (
+                a.cells
+                or CAPTION.match(a.text)
+                or a.size > cap.size + 0.8
+                or a.size > max(body, cap.size) + 0.1
+                or (a.block != group[-1].block and FIGURE_REFERENCE.match(a.text))
+                or (a.bold and (NUMBERED.match(a.text) or a.size > cap.size))
+                or (y - band.y1 > 0.8 * height and a.block != group[-1].block)
+            ):
+                break
+            if any(
+                a.text == prev.text and fitz.Rect(prev.box).intersects(fitz.Rect(a.box))
+                for prev in group[-4:]
+            ):
+                taken.add(id(a))
+                continue
+            group.append(a)
+            taken.add(id(a))
+            band |= fitz.Rect(a.box)
+        # Embedded equations contain raised/lowered runs. Within a line use
+        # the PDF stream order rather than sorting superscripts before words.
+        content = list(cap.content or [inline(cap.text)])
+        previous = cap
+        for a in sorted(group[1:], key=lambda a: stream_order[id(a)]):
+            append_content(content, a.content or [inline(a.text)], previous.soft_wrap)
+            previous = a
+        captions.append((label, list(band), content))
+    return [a for a in lines if id(a) not in taken], captions
+
+
+def merge_pages(blocks, soft_wraps):
+    previous = None
+    result = []
+    for block in blocks:
+        if block["kind"] != "caption":
+            if (
+                previous
+                and previous["kind"] == block["kind"] == "paragraph"
+                and previous["page"] + 1 == block["page"]
+            ):
+                tail = inline_text(previous["content"]).rstrip()
+                head = inline_text(block["content"]).lstrip()
+                soft = previous["id"] in soft_wraps
+                if (
+                    tail
+                    and head
+                    and tail[-1] not in '.!?。！？:：;；”"'
+                    and (
+                        head[0].islower()
+                        or re.match(r"[\u3400-\u9fff]", head)
+                        or ((soft or tail.endswith("-")) and head[0].isalpha())
+                    )
+                ):
+                    joined = (
+                        soft
+                        or tail.endswith("-")
+                        or bool(re.match(r"[\u3400-\u9fff]{2}", tail[-1] + head[0]))
+                    )
+                    append_content(previous["content"], block["content"], joined)
+                    previous["end_page"] = block["page"]
+                    previous = None
+                    continue
+            previous = block
+        result.append(block)
+    for index, block in enumerate(result, 1):
+        block["id"] = index
+    return result
+
+
 def parse(source, limits):
     b = Builder()
     pages = []
@@ -242,8 +406,12 @@ def parse(source, limits):
                             continue
                     spans = line["spans"]
                     raw = "".join(s["text"] for s in spans).strip()
-                    text = raw.replace("\xad", "")
-                    if not text:
+                    text = raw.replace("\xad", "").replace("\xa0", " ")
+                    if (
+                        not text
+                        or (box[2] - box[0] < 18 and box[3] - box[1] > 80)
+                        or ((box[0] > 0.93 * w or box[2] < 0.04 * w) and MARGIN.search(text))
+                    ):
                         continue
                     size = round(max(s["size"] for s in spans), 1)
                     a = Line(
@@ -258,8 +426,11 @@ def parse(source, limits):
                     if box[3] < 0.08 * h or box[1] > 0.92 * h:
                         a.key = (round(box[1] / h, 2), re.sub(r"\d+", "#", " ".join(text.split())))
                     lines.append(a)
-                    if not a.math and not a.key:
-                        sizes[size] += min(100, len(text))
+            boxes = graphic_boxes(p, drawings, grids, lines)
+            lines = [a for a in lines if not graphic_label(a, boxes)]
+            for a in lines:
+                if not a.math and not a.key:
+                    sizes[a.size] += min(100, len(a.text))
             mark_fragments(lines)
             keys.update({a.key for a in lines if a.key})
             if not lines:
@@ -278,14 +449,16 @@ def parse(source, limits):
         a.size for _, lines in pages for a in lines if a.size > body * 1.13 and heading_candidate(a)
     }
     levels = {size: min(6, i + 1) for i, size in enumerate(sorted(heading_sizes, reverse=True))}
+    soft_wraps = set()
     for page, (width, lines) in enumerate(pages, 1):
         previous = None
-        visible = (
+        visible = [
             a
-            for a in reading_order(lines, width)
+            for a in lines
             if not a.key or keys[a.key] < max(3, len(pages) * 0.6) or (page == 1 and a.size > body)
-        )
-        for a in merge_headings(visible, levels):
+        ]
+        prose, captions = separate_captions(visible, body)
+        for a in merge_headings(reading_order(prose, width), levels):
             loc = {"page": page, "bbox": a.box}
             content = a.content or [inline(a.text)]
             if a.cells:
@@ -301,8 +474,6 @@ def parse(source, limits):
                 )
             elif a.math:
                 b.add("math_block", raw=a.text, label=None, **loc)
-            elif CAPTION.match(a.text):
-                b.add("caption", content=content, target=None, **loc)
             elif a.level:
                 b.add("heading", level=a.level, content=content, **loc)
             elif (
@@ -312,18 +483,14 @@ def parse(source, limits):
                 and abs(previous.box[0] - a.box[0]) < width * 0.12
             ):
                 last = b.blocks[-1]
-                tail = last["content"][-1]
-                if tail.kind == content[0].kind == "text":
-                    last["content"][-1] = inline(
-                        join_text(tail.raw, content[0].raw, previous.soft_wrap)
-                    )
-                    last["content"].extend(content[1:])
-                else:
-                    if not previous.soft_wrap:
-                        last["content"].append(inline(" "))
-                    last["content"].extend(content)
+                append_content(last["content"], content, previous.soft_wrap)
                 last["bbox"] = list(fitz.Rect(last["bbox"]) | fitz.Rect(a.box))
             else:
                 b.add("paragraph", content=content, **loc)
             previous = a
+        if previous and previous.soft_wrap:
+            soft_wraps.add(b.blocks[-1]["id"])
+        for label, box, content in captions:
+            b.add("caption", page=page, bbox=box, target=label, content=content)
+    b.blocks = merge_pages(b.blocks, soft_wraps)
     return b.finish(source, "pdf")

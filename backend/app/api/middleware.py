@@ -104,6 +104,8 @@ def accepts(headers, media):
 
 
 def response_media(path, body):
+    if re.fullmatch(r"/api/v1/documents/[^/]+/pages/[^/]+", path):
+        return "image/png"
     if path.endswith("/stream"):
         return "text/event-stream"
     if (

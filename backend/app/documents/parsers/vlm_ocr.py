@@ -1,6 +1,7 @@
 """Isolated PDF rendering, bounded vision requests and canonical Markdown IR."""
 
 import asyncio
+import json
 from base64 import b64encode
 from hashlib import sha256
 from uuid import uuid4
@@ -12,24 +13,26 @@ from app.platform.paths import ROOT
 from app.platform.process import private_process
 from app.prompts.sanitizer import StreamingFormatSanitizer
 
-from . import Limits, parse_isolated, worker_args
+from . import Limits, parse_worker, worker_args
 
 DEFAULT_LIMITS = Limits()
 PROMPTS = {
     "vlm": (
         "请将本页科研论文图像精确转录为结构化 Markdown。忠实保留所有标题层级、正文段落（按正确多栏阅读顺序）、"
         "Markdown 表格、以及行内 $...$ 与块级 $$...$$ LaTeX 数学公式。忽略页眉、页脚与页码。"
+        "图表标题与完整说明保留编号并各自独立成段，忽略图中坐标与面板标签。"
         "仅输出转录 Markdown，严禁翻译、解释或包裹外层代码块。"
     ),
     "ocr": (
         "Convert this academic document page image into clean Markdown with accurate LaTeX math "
         "($...$ and $$...$$) and GFM tables in reading order. Omit running headers/footers/page "
-        "numbers. Output raw Markdown only without code fences or commentary."
+        "numbers. Keep each numbered figure or table caption in a separate paragraph, "
+        "omitting plot ticks and panel labels. Output raw Markdown only without code fences or commentary."
     ),
 }
 
 
-def render_pdf(source, output, *, images):
+def render_pdf(source, output, *, images, split=False):
     """Worker only. A blocked pipe provides backpressure while the gateway is busy."""
     import pymupdf
 
@@ -39,6 +42,15 @@ def render_pdf(source, output, *, images):
             return
         output.write(f"{len(doc)}\n".encode())
         output.flush()
+        if split and len(doc) > 1:
+            # MinerU returns one Markdown document per file, not per page.
+            for index in range(len(doc)):
+                with pymupdf.open() as single:
+                    single.insert_pdf(doc, from_page=index, to_page=index)
+                    data = single.tobytes()
+                output.write(len(data).to_bytes(4, "big"))
+                output.write(data)
+                output.flush()
         if images:
             for page in doc:
                 scale = min(180 / 72, 2048 / max(page.rect.width, page.rect.height))
@@ -99,14 +111,43 @@ async def transcribe(reader, count, mode, lease, gateway, limits):
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
-    return "\n\n".join(pages)
+    return pages
+
+
+def parse_pages(data):
+    from app.documents.ir import Builder, inline_text
+
+    from .markdown import append_markdown
+    from .pdf import caption_label, merge_pages
+
+    b = Builder()
+    pages = json.loads(data)
+    b.pages = len(pages)
+    soft_wraps = set()
+    for number, text in enumerate(pages, 1):
+        start = len(b.blocks)
+        append_markdown(b, text)
+        for block in b.blocks[start:]:
+            block["page"] = number
+            if block["kind"] == "paragraph":
+                tail = block["content"][-1]
+                if tail.raw.endswith("\xad"):
+                    soft_wraps.add(block["id"])
+                    block["content"][-1] = tail.model_copy(update={"raw": tail.raw[:-1]})
+                label = caption_label(inline_text(block["content"]).lstrip("*> _"))
+                if label:
+                    block.update(kind="caption", target=label)
+    b.blocks = merge_pages(b.blocks, soft_wraps)
+    return b.finish(data, "pdf")
 
 
 async def parse_pdf_via_vlm_or_ocr(
     pdf_bytes, file_name, mode, lease, gateway, limits=DEFAULT_LIMITS
 ):
-    dedicated = mode == "ocr" and lease.provider.adapter_type in ("mistral_ocr", "mineru_ocr")
-    args = worker_args("pdf-count" if dedicated else "pdf-images")
+    adapter_type = lease.provider.adapter_type if mode == "ocr" else None
+    args = worker_args(
+        {"mistral_ocr": "pdf-count", "mineru_ocr": "pdf-split"}.get(adapter_type, "pdf-images")
+    )
     try:
         async with private_process(args, ROOT) as proc:
             async with asyncio.timeout(limits.timeout):
@@ -121,8 +162,29 @@ async def parse_pdf_via_vlm_or_ocr(
                     raise AppError(E.E_DOC_PARSE_FAILED)
                 if count > limits.pages:
                     raise AppError(E.E_DOC_FILE_TOO_LARGE)
-            if not dedicated:
-                markdown = await transcribe(proc.stdout, count, mode, lease, gateway, limits)
+            if adapter_type == "mineru_ocr":
+                pages = []
+                total = 0
+                for _ in range(count):
+                    page = pdf_bytes
+                    if count > 1:
+                        async with asyncio.timeout(limits.timeout):
+                            size = int.from_bytes(await proc.stdout.readexactly(4), "big")
+                            if not 0 < size <= limits.unpacked:
+                                raise AppError(E.E_DOC_FILE_TOO_LARGE)
+                            page = await proc.stdout.readexactly(size)
+                    result = await gateway.execute(
+                        lease,
+                        lambda adapter, page=page: adapter.ocr_document(
+                            page, file_name, lease.route.model_id
+                        ),
+                    )
+                    pages.append(clean(result))
+                    total += len(pages[-1].encode())
+                    if total > limits.unpacked:
+                        raise AppError(E.E_DOC_FILE_TOO_LARGE)
+            elif adapter_type != "mistral_ocr":
+                pages = await transcribe(proc.stdout, count, mode, lease, gateway, limits)
             async with asyncio.timeout(limits.timeout):
                 if await proc.wait():
                     raise AppError(E.E_DOC_PARSE_FAILED)
@@ -130,15 +192,17 @@ async def parse_pdf_via_vlm_or_ocr(
         raise AppError(E.E_DOC_PARSE_TIMEOUT) from None
     except (OSError, ValueError, asyncio.IncompleteReadError):
         raise AppError(E.E_DOC_PARSE_FAILED) from None
-    if dedicated:
+    if adapter_type == "mistral_ocr":
         result = await gateway.execute(
-            lease, lambda adapter: adapter.ocr_document(pdf_bytes, file_name, lease.route.model_id)
+            lease, lambda adapter: adapter.ocr_pages(pdf_bytes, file_name, lease.route.model_id)
         )
-        markdown = clean(result)
-    data = markdown.encode()
-    if len(data) > limits.unpacked:
+        pages = [clean(text) for text in result]
+    if len(pages) != count or not any(pages):
+        raise AppError(E.E_DOC_PARSE_FAILED)
+    if sum(len(page.encode()) for page in pages) > limits.unpacked:
         raise AppError(E.E_DOC_FILE_TOO_LARGE)
-    ir, warnings = await parse_isolated("pages.md", data, limits)
+    data = json.dumps(pages, ensure_ascii=False).encode()
+    ir, warnings = await parse_worker("pdf-markdown", data, limits)
     return ir.model_copy(
         update={
             "format": "pdf",

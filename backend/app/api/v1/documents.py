@@ -73,6 +73,34 @@ async def detail(c: Services, doc_id: U) -> Detail:
     return await c.jobs.detail(doc_id)
 
 
+@router.get(
+    "/{doc_id}/pages/{page_number}",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"image/png": BINARY},
+            "headers": {
+                "Content-Length": {"schema": {"type": "integer", "minimum": 0}},
+                "Cache-Control": {"schema": {"type": "string", "const": "no-store"}},
+            },
+        },
+        504: {"model": Error},
+    },
+)
+async def page_image(
+    c: Services, doc_id: U, page_number: int, dpi: Annotated[int, Query(ge=72, le=240)] = 150
+):
+    png = await c.jobs.render_page(doc_id, page_number, dpi)
+    return Response(
+        png,
+        media_type="image/png",
+        headers={
+            "Content-Length": str(len(png)),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.post("/{doc_id}/translate", status_code=202, responses=CONFLICT)
 async def start(c: Services, request: Request, doc_id: U, body: Start) -> Control:
     return await c.jobs.start(doc_id, request.state.request_id, body)

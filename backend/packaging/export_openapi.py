@@ -47,7 +47,10 @@ def build():
         if "response" in sample:
             success = next(r for code, r in operation["responses"].items() if code.startswith("2"))
             success["content"]["application/json"]["example"] = sample["response"]
-    assert len(ids) == sum(map(len, schema["paths"].values())) == 37
+    assert len(ids) == 37  # Frozen DESIGN-02 examples plus the read-only viewer.
+    viewer = schema["paths"]["/api/v1/documents/{doc_id}/pages/{page_number}"]["get"]
+    ids.add(viewer["operationId"])
+    assert len(ids) == sum(map(len, schema["paths"].values())) == 38
     return schema
 
 
@@ -58,7 +61,7 @@ def main():
     if yaml.safe_load(content) != schema:
         sys.exit("OpenAPI YAML round-trip error")
     path.write_text(content, encoding="utf-8", newline="\n")
-    print(f"Wrote {path}: OpenAPI {schema['openapi']}, 37 operations")
+    print(f"Wrote {path}: OpenAPI {schema['openapi']}, 38 operations")
 
 
 if __name__ == "__main__":

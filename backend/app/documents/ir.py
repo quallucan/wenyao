@@ -32,6 +32,7 @@ class Item(DTO):
 class Block(DTO):
     id: PositiveInt
     page: PositiveInt | None
+    end_page: PositiveInt | None = None
     bbox: Annotated[list[float], Field(min_length=4, max_length=4)] | None
     section_path: list[str]
 
