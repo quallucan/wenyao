@@ -144,7 +144,7 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
     unawaited(
       showDialog<void>(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           title: const Text('历史回看（不会跳过 LLM 重译）'),
           content: SizedBox(
             width: 520,
@@ -154,7 +154,7 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('关闭'),
             ),
           ],
@@ -167,18 +167,18 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
     final unfiltered = filter.toQuery().isEmpty;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('确认批量删除历史'),
         content: Text(
           unfiltered ? '无筛选删除必须显式 confirm_all=true，且需要二次确认。' : '将按当前筛选条件删除历史。',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('确认删除'),
           ),
         ],

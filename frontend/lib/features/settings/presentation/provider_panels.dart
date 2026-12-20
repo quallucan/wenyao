@@ -5,8 +5,133 @@ import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+String adapterDisplayLabel(AdapterType adapter) => switch (adapter) {
+  AdapterType.openai_compatible => 'OpenAI兼容',
+  AdapterType.anthropic => 'Anthropic',
+  AdapterType.gemini => 'Google Gemini',
+};
+
+final class ProviderPreset {
+  const ProviderPreset({
+    required this.name,
+    required this.baseUrl,
+    required this.adapter,
+    required this.isLocal,
+  });
+  final String name;
+  final String baseUrl;
+  final AdapterType adapter;
+  final bool isLocal;
+}
+
+const providerPresets = <ProviderPreset>[
+  ProviderPreset(
+    name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+  ),
+  ProviderPreset(
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+  ),
+  ProviderPreset(
+    name: 'Kimi (Moonshot)',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+  ),
+  ProviderPreset(
+    name: 'Anthropic (Claude)',
+    baseUrl: 'https://api.anthropic.com/v1',
+    adapter: AdapterType.anthropic,
+    isLocal: false,
+  ),
+  ProviderPreset(
+    name: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    adapter: AdapterType.gemini,
+    isLocal: false,
+  ),
+  ProviderPreset(
+    name: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+  ),
+  ProviderPreset(
+    name: 'SiliconFlow 硅基流动',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+  ),
+  ProviderPreset(
+    name: 'Ollama（本地）',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: true,
+  ),
+  ProviderPreset(
+    name: 'llama.cpp（本地）',
+    baseUrl: 'http://127.0.0.1:8080/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: true,
+  ),
+];
+
+const customProviderPreset = ProviderPreset(
+  name: '',
+  baseUrl: '',
+  adapter: AdapterType.openai_compatible,
+  isLocal: false,
+);
+
 final class ProvidersPanel extends ConsumerWidget {
   const ProvidersPanel({super.key});
+
+  Future<void> _addProvider(BuildContext context) async {
+    final preset = await showDialog<ProviderPreset>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('选择模型提供商'),
+        content: SizedBox(
+          width: 420,
+          height: 560,
+          child: ListView(
+            children: [
+              for (final preset in providerPresets)
+                ListTile(
+                  title: Text(preset.name),
+                  subtitle: Text(preset.baseUrl),
+                  onTap: () => Navigator.of(dialogContext).pop(preset),
+                ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.tune),
+                title: const Text('自定义提供商'),
+                onTap: () =>
+                    Navigator.of(dialogContext).pop(customProviderPreset),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (preset == null || !context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ProviderEditDialog(preset: preset),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionControllerProvider);
@@ -19,10 +144,7 @@ final class ProvidersPanel extends ConsumerWidget {
           children: [
             Text('模型提供商', style: Theme.of(context).textTheme.titleLarge),
             FilledButton.icon(
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => const ProviderEditDialog(),
-              ),
+              onPressed: () => _addProvider(context),
               icon: const Icon(Icons.add),
               label: const Text('新增 Provider'),
             ),
@@ -39,10 +161,12 @@ final class ProvidersPanel extends ConsumerWidget {
         for (final provider in session.providers)
           Card(
             child: ExpansionTile(
-              title: Text('${provider.name} · ${provider.adapterType.name}'),
+              title: Text(
+                '${provider.name} · ${adapterDisplayLabel(provider.adapterType)}',
+              ),
               subtitle: Text(
                 '${Uri.tryParse(provider.baseUrl)?.host ?? provider.baseUrl} · '
-                '${provider.isLocal ? '本机' : '云端'} · ${provider.models.length} 模型 · '
+                '${provider.isLocal ? '本地模型' : '云端'} · ${provider.models.length} 模型 · '
                 '${provider.hasApiKey ? '已保存 …${provider.keyLast4 ?? ''}' : '无密钥'}',
               ),
               children: [
@@ -54,7 +178,8 @@ final class ProvidersPanel extends ConsumerWidget {
                     TextButton(
                       onPressed: () => showDialog<void>(
                         context: context,
-                        builder: (_) => ProviderEditDialog(original: provider),
+                        builder: (dialogContext) =>
+                            ProviderEditDialog(original: provider),
                       ),
                       child: const Text('编辑'),
                     ),
@@ -102,7 +227,7 @@ final class ProvidersPanel extends ConsumerWidget {
   ) async {
     final model = await showDialog<String>(
       context: context,
-      builder: (_) {
+      builder: (dialogContext) {
         final controller = TextEditingController(
           text: provider.models.isEmpty ? '' : provider.models.first.modelId,
         );
@@ -114,11 +239,11 @@ final class ProvidersPanel extends ConsumerWidget {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('取消'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text),
+              onPressed: () => Navigator.of(dialogContext).pop(controller.text),
               child: const Text('确认测试'),
             ),
           ],
@@ -139,118 +264,339 @@ final class ProvidersPanel extends ConsumerWidget {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: Text('删除 ${provider.name}'),
         content: const Text('仍被场景路由或未完成任务引用时，后端将返回 409，前端不会伪装删除成功。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('删除'),
           ),
         ],
       ),
     );
-    if (confirmed == true)
+    if (confirmed == true) {
       await ref
           .read(providersControllerProvider.notifier)
           .deleteProvider(provider);
+    }
   }
 }
 
 final class ProviderEditDialog extends ConsumerStatefulWidget {
-  const ProviderEditDialog({super.key, this.original});
+  const ProviderEditDialog({super.key, this.original, this.preset});
   final ProviderDto? original;
+  final ProviderPreset? preset;
   @override
   ConsumerState<ProviderEditDialog> createState() => _ProviderEditDialogState();
+}
+
+final class _CustomHeadersResult {
+  const _CustomHeadersResult(this.headers);
+  final Map<String, String> headers;
 }
 
 final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
   late final TextEditingController name;
   late final TextEditingController baseUrl;
   late final TextEditingController apiKey;
-  late final TextEditingController headers;
-  late final TextEditingController models;
   late final TextEditingController proxyUrl;
   late AdapterType adapter;
   late bool isLocal;
   late bool enabled;
+  late ProviderDto? savedProvider;
+  late List<ModelProfile> modelProfiles;
+  late Map<String, String> displayNames;
   ProxyMode proxyMode = ProxyMode.direct;
   bool clearKey = false;
-  bool clearHeaders = false;
   bool reauthorized = false;
+  bool saving = false;
+  bool fetchingModels = false;
+  String? formMessage;
+  _CustomHeadersResult? pendingHeaders;
+
   @override
   void initState() {
     super.initState();
-    final original = widget.original;
-    name = TextEditingController(text: original?.name ?? '');
-    baseUrl = TextEditingController(text: original?.baseUrl ?? 'https://');
-    apiKey = TextEditingController();
-    headers = TextEditingController();
-    models = TextEditingController(
-      text: original?.models.map((m) => m.modelId).join(', ') ?? '',
+    savedProvider = widget.original;
+    final preset = widget.preset;
+    name = TextEditingController(
+      text: widget.original?.name ?? preset?.name ?? '',
     );
-    proxyUrl = TextEditingController(text: original?.proxy?.url ?? '');
-    adapter = original?.adapterType ?? AdapterType.openai_compatible;
-    isLocal = original?.isLocal ?? false;
-    enabled = original?.enabled ?? true;
-    proxyMode = original?.proxy?.mode ?? ProxyMode.direct;
+    baseUrl = TextEditingController(
+      text: widget.original?.baseUrl ?? preset?.baseUrl ?? '',
+    );
+    apiKey = TextEditingController();
+    proxyUrl = TextEditingController(text: widget.original?.proxy?.url ?? '');
+    adapter =
+        widget.original?.adapterType ??
+        preset?.adapter ??
+        AdapterType.openai_compatible;
+    isLocal = widget.original?.isLocal ?? preset?.isLocal ?? false;
+    enabled = widget.original?.enabled ?? true;
+    proxyMode = widget.original?.proxy?.mode ?? ProxyMode.direct;
+    modelProfiles = [...?widget.original?.models];
+    displayNames = {
+      for (final model in modelProfiles)
+        if (ref
+                .read(sessionControllerProvider.notifier)
+                .modelDisplayName(
+                  savedProvider?.providerId ?? '',
+                  model.modelId,
+                ) !=
+            model.modelId)
+          model.modelId: ref
+              .read(sessionControllerProvider.notifier)
+              .modelDisplayName(savedProvider!.providerId, model.modelId),
+    };
   }
 
   @override
   void dispose() {
-    for (final controller in [name, baseUrl, apiKey, headers, models, proxyUrl])
+    for (final controller in [name, baseUrl, apiKey, proxyUrl]) {
       controller.dispose();
+    }
     super.dispose();
+  }
+
+  String get baseUrlHint {
+    if (isLocal) return 'http://127.0.0.1:11434/v1';
+    return switch (adapter) {
+      AdapterType.openai_compatible => 'https://api.openai.com/v1',
+      AdapterType.anthropic => 'https://api.anthropic.com/v1',
+      AdapterType.gemini => 'https://generativelanguage.googleapis.com/v1beta',
+    };
+  }
+
+  String get headersStatus {
+    final pending = pendingHeaders;
+    if (pending != null) {
+      return pending.headers.isEmpty
+          ? '将清空'
+          : '待提交 ${pending.headers.length} 项';
+    }
+    final count = savedProvider?.headerNames.length ?? 0;
+    return count == 0 ? '未设置' : '已保存 $count 项';
+  }
+
+  Future<void> _editHeaders() async {
+    final result = await showDialog<_CustomHeadersResult>(
+      context: context,
+      builder: (dialogContext) => _CustomHeadersDialog(
+        savedNames: savedProvider?.headerNames ?? const [],
+        pending: pendingHeaders?.headers,
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() => pendingHeaders = result);
+    }
+  }
+
+  Future<void> _editModel([int? index]) async {
+    final original = index == null ? null : modelProfiles[index];
+    final result = await showDialog<({String modelId, String displayName})>(
+      context: context,
+      builder: (dialogContext) => _ModelEditDialog(
+        modelId: original?.modelId ?? '',
+        displayName: original == null
+            ? ''
+            : displayNames[original.modelId] ?? '',
+      ),
+    );
+    if (result == null || !mounted) return;
+    final duplicate = modelProfiles.asMap().entries.any(
+      (entry) => entry.key != index && entry.value.modelId == result.modelId,
+    );
+    if (duplicate) {
+      setState(() => formMessage = '模型 ID 已存在，请勿重复添加。');
+      return;
+    }
+    setState(() {
+      if (index == null) {
+        modelProfiles.add(
+          ModelProfile(modelId: result.modelId, contextWindow: 8192),
+        );
+      } else {
+        final oldId = modelProfiles[index].modelId;
+        modelProfiles[index] = modelProfiles[index].copyWith(
+          modelId: result.modelId,
+        );
+        displayNames.remove(oldId);
+      }
+      if (result.displayName.trim().isEmpty) {
+        displayNames.remove(result.modelId);
+      } else {
+        displayNames[result.modelId] = result.displayName.trim();
+      }
+      formMessage = null;
+    });
+  }
+
+  Future<ProviderDto?> _saveProvider({required bool close}) async {
+    if (name.text.trim().isEmpty || baseUrl.text.trim().isEmpty) {
+      setState(() => formMessage = '请填写名称与 Base URL。');
+      return null;
+    }
+    setState(() {
+      saving = true;
+      formMessage = null;
+    });
+    try {
+      final write = ProviderWrite(
+        name: name.text.trim(),
+        adapterType: adapter,
+        baseUrl: baseUrl.text.trim(),
+        isLocal: isLocal,
+        enabled: enabled,
+        proxy: proxyMode == ProxyMode.direct && savedProvider?.proxy == null
+            ? null
+            : ProxyConfig(
+                mode: proxyMode,
+                url: proxyMode == ProxyMode.manual
+                    ? proxyUrl.text.trim()
+                    : null,
+              ),
+        models: modelProfiles,
+        apiKey: clearKey
+            ? null
+            : apiKey.text.isEmpty
+            ? undefined
+            : apiKey.text,
+        headers: pendingHeaders == null ? undefined : pendingHeaders!.headers,
+      );
+      final saved = await ref
+          .read(providersControllerProvider.notifier)
+          .saveProvider(
+            write,
+            original: savedProvider,
+            reauthorized: reauthorized,
+          );
+      savedProvider = saved;
+      await ref
+          .read(sessionControllerProvider.notifier)
+          .saveModelDisplayNames(saved.providerId, displayNames);
+      if (close && mounted) Navigator.of(context).pop(saved);
+      return saved;
+    } catch (error) {
+      if (mounted) setState(() => formMessage = '保存失败：$error');
+      return null;
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<void> _fetchOfficialModels() async {
+    if (fetchingModels || saving) return;
+    setState(() {
+      fetchingModels = true;
+      formMessage = null;
+    });
+    try {
+      final provider = savedProvider ?? await _saveProvider(close: false);
+      if (provider == null || !mounted) return;
+      await ref
+          .read(providersControllerProvider.notifier)
+          .fetchModels(provider);
+      if (!mounted) return;
+      final editState = ref.read(providersControllerProvider);
+      final response = editState.modelsByProvider[provider.providerId];
+      if (response == null) {
+        setState(
+          () => formMessage = '获取官方模型列表失败：${editState.error ?? '请稍后重试'}',
+        );
+        return;
+      }
+      final unavailable = response.warnings.any(
+        (warning) => warning.code == WarningCode.MODEL_LIST_UNAVAILABLE,
+      );
+      if (unavailable && response.items.isEmpty) {
+        setState(() => formMessage = '该提供商不支持获取官方模型列表，请使用“添加模型”手动录入。');
+        return;
+      }
+      final selected = await showDialog<List<String>>(
+        context: context,
+        builder: (dialogContext) =>
+            _OfficialModelsDialog(items: response.items),
+      );
+      if (selected == null || !mounted) return;
+      setState(() {
+        for (final id in selected) {
+          if (!modelProfiles.any((model) => model.modelId == id)) {
+            modelProfiles.add(ModelProfile(modelId: id, contextWindow: 8192));
+          }
+        }
+        formMessage = unavailable
+            ? '官方模型列表可能不完整；所选模型已添加，请保存。'
+            : '已添加 ${selected.length} 个模型，请点击“保存”提交。';
+      });
+    } catch (error) {
+      if (mounted) setState(() => formMessage = '获取官方模型列表失败：$error');
+    } finally {
+      if (mounted) setState(() => fetchingModels = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(
-      widget.original == null ? '新增 Provider' : '编辑 ${widget.original!.name}',
+      savedProvider == null ? '新增 Provider' : '编辑 ${savedProvider!.name}',
     ),
     content: SizedBox(
-      width: 560,
+      width: 640,
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             TextField(
               controller: name,
               decoration: const InputDecoration(labelText: '名称'),
             ),
             DropdownButtonFormField<AdapterType>(
-              value: adapter,
+              initialValue: adapter,
               decoration: const InputDecoration(labelText: 'Adapter'),
               items: AdapterType.values
-                  .map((v) => DropdownMenuItem(value: v, child: Text(v.name)))
+                  .map(
+                    (value) => DropdownMenuItem(
+                      value: value,
+                      child: Text(adapterDisplayLabel(value)),
+                    ),
+                  )
                   .toList(),
-              onChanged: (v) => setState(() => adapter = v ?? adapter),
+              onChanged: (value) => setState(() => adapter = value ?? adapter),
             ),
             TextField(
               controller: baseUrl,
-              decoration: const InputDecoration(labelText: 'Base URL（含版本根）'),
+              decoration: InputDecoration(
+                labelText: 'Base URL（含版本根）',
+                hintText: baseUrlHint,
+              ),
             ),
             SwitchListTile(
               value: isLocal,
-              onChanged: (v) => setState(() => isLocal = v),
-              title: const Text('本机回环模型'),
+              onChanged: (value) => setState(() => isLocal = value),
+              title: const Text('本地模型'),
             ),
             SwitchListTile(
               value: enabled,
-              onChanged: (v) => setState(() => enabled = v),
+              onChanged: (value) => setState(() => enabled = value),
               title: const Text('启用'),
             ),
             DropdownButtonFormField<ProxyMode>(
-              value: proxyMode,
+              initialValue: proxyMode,
               decoration: const InputDecoration(labelText: '代理'),
               items: ProxyMode.values
-                  .map((v) => DropdownMenuItem(value: v, child: Text(v.name)))
+                  .map(
+                    (value) =>
+                        DropdownMenuItem(value: value, child: Text(value.name)),
+                  )
                   .toList(),
-              onChanged: (v) => setState(() => proxyMode = v ?? proxyMode),
+              onChanged: (value) =>
+                  setState(() => proxyMode = value ?? proxyMode),
             ),
             if (proxyMode == ProxyMode.manual)
               TextField(
@@ -265,37 +611,96 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                 labelText: 'API Key（空白=省略保留；不会回填）',
               ),
             ),
-            if (widget.original?.hasApiKey == true)
+            if (savedProvider?.hasApiKey == true)
               CheckboxListTile(
                 value: clearKey,
-                onChanged: (v) => setState(() => clearKey = v ?? false),
+                onChanged: (value) => setState(() => clearKey = value ?? false),
                 title: const Text('显式清除 API Key（api_key=null）'),
               ),
-            TextField(
-              controller: headers,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: '自定义头 X-Name:secret（每行一个，完整替换）',
-                helperText: '省略保留；清空全部传 {}；修改时需重输所有保留项，受保护头与 CR/LF 被拒绝',
-              ),
+            OutlinedButton.icon(
+              onPressed: saving ? null : _editHeaders,
+              icon: const Icon(Icons.http),
+              label: Text('自定义请求头（可选） · $headersStatus'),
             ),
-            if (widget.original?.headerNames.isNotEmpty == true)
-              CheckboxListTile(
-                value: clearHeaders,
-                onChanged: (v) => setState(() => clearHeaders = v ?? false),
-                title: const Text('清空全部秘密头（headers={}）'),
-              ),
-            TextField(
-              controller: models,
-              decoration: const InputDecoration(labelText: '模型 ID（逗号分隔，可手动录入）'),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '模型列表',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: saving ? null : () => _editModel(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('添加模型'),
+                ),
+                TextButton.icon(
+                  onPressed: fetchingModels || saving
+                      ? null
+                      : _fetchOfficialModels,
+                  icon: fetchingModels
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.download),
+                  label: const Text('获取官方模型列表'),
+                ),
+              ],
             ),
-            if (widget.original != null &&
-                (widget.original!.hasApiKey ||
-                    widget.original!.headerNames.isNotEmpty))
+            if (modelProfiles.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('尚未添加模型。'),
+              ),
+            for (final entry in modelProfiles.asMap().entries)
+              ListTile(
+                dense: true,
+                title: Text(
+                  displayNames[entry.value.modelId] ?? entry.value.modelId,
+                ),
+                trailing: Wrap(
+                  children: [
+                    TextButton(
+                      onPressed: saving ? null : () => _editModel(entry.key),
+                      child: const Text('编辑'),
+                    ),
+                    TextButton(
+                      onPressed: saving
+                          ? null
+                          : () => setState(() {
+                              displayNames.remove(entry.value.modelId);
+                              modelProfiles.removeAt(entry.key);
+                            }),
+                      child: const Text('删除'),
+                    ),
+                  ],
+                ),
+              ),
+            if (savedProvider != null &&
+                (savedProvider!.hasApiKey ||
+                    savedProvider!.headerNames.isNotEmpty))
               CheckboxListTile(
                 value: reauthorized,
-                onChanged: (v) => setState(() => reauthorized = v ?? false),
+                onChanged: (value) =>
+                    setState(() => reauthorized = value ?? false),
                 title: const Text('连接变化时已重新提交或显式清除全部秘密'),
+              ),
+            if (formMessage != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  formMessage!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (saving)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Center(child: CircularProgressIndicator()),
               ),
           ],
         ),
@@ -303,64 +708,314 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: saving ? null : () => Navigator.of(context).pop(),
         child: const Text('取消'),
       ),
-      FilledButton(onPressed: _save, child: const Text('先保存')),
+      FilledButton(
+        onPressed: saving ? null : () => _saveProvider(close: true),
+        child: const Text('保存'),
+      ),
     ],
   );
-  Future<void> _save() async {
-    final headerMap = <String, String>{};
-    for (final line in headers.text.split('\n')) {
-      if (line.trim().isEmpty) continue;
-      final colon = line.indexOf(':');
-      if (colon <= 0) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('秘密头格式应为 Name:value')));
+}
+
+final class _HeaderRow {
+  _HeaderRow(String name, String value)
+    : name = TextEditingController(text: name),
+      value = TextEditingController(text: value);
+  final TextEditingController name;
+  final TextEditingController value;
+  void dispose() {
+    name.dispose();
+    value.dispose();
+  }
+}
+
+final class _CustomHeadersDialog extends StatefulWidget {
+  const _CustomHeadersDialog({required this.savedNames, this.pending});
+  final List<String> savedNames;
+  final Map<String, String>? pending;
+  @override
+  State<_CustomHeadersDialog> createState() => _CustomHeadersDialogState();
+}
+
+final class _CustomHeadersDialogState extends State<_CustomHeadersDialog> {
+  late final List<_HeaderRow> rows;
+  bool clearAll = false;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    rows = widget.pending == null
+        ? widget.savedNames.map((name) => _HeaderRow(name, '')).toList()
+        : widget.pending!.entries
+              .map((entry) => _HeaderRow(entry.key, entry.value))
+              .toList();
+  }
+
+  @override
+  void dispose() {
+    for (final row in rows) {
+      row.dispose();
+    }
+    super.dispose();
+  }
+
+  void _submit() {
+    if (clearAll) {
+      Navigator.of(context).pop(const _CustomHeadersResult({}));
+      return;
+    }
+    final headers = <String, String>{};
+    for (final row in rows) {
+      final name = row.name.text.trim();
+      final value = row.value.text;
+      if (name.isEmpty || value.isEmpty || name.contains(RegExp(r'[\r\n]'))) {
+        setState(() => error = '每项均需填写 Header Name 与 Secret Value，且名称不能换行。');
         return;
       }
-      headerMap[line.substring(0, colon).trim()] = line
-          .substring(colon + 1)
-          .trim();
+      if (headers.containsKey(name)) {
+        setState(() => error = 'Header Name 不能重复。');
+        return;
+      }
+      headers[name] = value;
     }
-    final profileList = models.text
-        .split(',')
-        .map((v) => v.trim())
-        .where((v) => v.isNotEmpty)
-        .map((id) => ModelProfile(modelId: id, contextWindow: 8192))
-        .toList();
-    final write = ProviderWrite(
-      name: name.text.trim(),
-      adapterType: adapter,
-      baseUrl: baseUrl.text.trim(),
-      isLocal: isLocal,
-      enabled: enabled,
-      proxy: proxyMode == ProxyMode.direct && widget.original?.proxy == null
-          ? null
-          : ProxyConfig(
-              mode: proxyMode,
-              url: proxyMode == ProxyMode.manual ? proxyUrl.text.trim() : null,
+    Navigator.of(context).pop(_CustomHeadersResult(headers));
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('自定义请求头（可选）'),
+    content: SizedBox(
+      width: 600,
+      height: 420,
+      child: Column(
+        children: [
+          const Text('修改时会完整替换全部请求头；已有秘密值不可读，请重新输入保留项。'),
+          CheckboxListTile(
+            value: clearAll,
+            onChanged: (value) => setState(() => clearAll = value ?? false),
+            title: const Text('清空全部请求头'),
+          ),
+          Expanded(
+            child: ListView(
+              children: [
+                for (final entry in rows.asMap().entries)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: entry.value.name,
+                          enabled: !clearAll,
+                          decoration: const InputDecoration(
+                            labelText: 'Header Name',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: entry.value.value,
+                          enabled: !clearAll,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Secret Value',
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: clearAll
+                            ? null
+                            : () => setState(() => rows.removeAt(entry.key)),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    ],
+                  ),
+              ],
             ),
-      models: profileList,
-      apiKey: clearKey
-          ? null
-          : apiKey.text.isEmpty
-          ? undefined
-          : apiKey.text,
-      headers: clearHeaders
-          ? <String, String>{}
-          : headerMap.isEmpty
-          ? undefined
-          : headerMap,
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: clearAll
+                  ? null
+                  : () => setState(() => rows.add(_HeaderRow('', ''))),
+              icon: const Icon(Icons.add),
+              label: const Text('添加请求头'),
+            ),
+          ),
+          if (error != null)
+            Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('确定')),
+    ],
+  );
+}
+
+final class _ModelEditDialog extends StatefulWidget {
+  const _ModelEditDialog({required this.modelId, required this.displayName});
+  final String modelId;
+  final String displayName;
+  @override
+  State<_ModelEditDialog> createState() => _ModelEditDialogState();
+}
+
+final class _ModelEditDialogState extends State<_ModelEditDialog> {
+  late final TextEditingController modelId;
+  late final TextEditingController displayName;
+  String? error;
+  @override
+  void initState() {
+    super.initState();
+    modelId = TextEditingController(text: widget.modelId);
+    displayName = TextEditingController(text: widget.displayName);
+  }
+
+  @override
+  void dispose() {
+    modelId.dispose();
+    displayName.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.modelId.isEmpty ? '添加模型' : '编辑模型'),
+    content: SizedBox(
+      width: 560,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: modelId,
+                  decoration: const InputDecoration(labelText: '调用模型 ID'),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: TextField(
+                  controller: displayName,
+                  decoration: const InputDecoration(
+                    labelText: '显示模型名',
+                    hintText: '留空则使用模型 ID',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (error != null)
+            Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (modelId.text.trim().isEmpty) {
+            setState(() => error = '调用模型 ID 为必填项。');
+            return;
+          }
+          Navigator.of(context).pop((
+            modelId: modelId.text.trim(),
+            displayName: displayName.text.trim(),
+          ));
+        },
+        child: const Text('确定'),
+      ),
+    ],
+  );
+}
+
+final class _OfficialModelsDialog extends StatefulWidget {
+  const _OfficialModelsDialog({required this.items});
+  final List<ModelItem> items;
+  @override
+  State<_OfficialModelsDialog> createState() => _OfficialModelsDialogState();
+}
+
+final class _OfficialModelsDialogState extends State<_OfficialModelsDialog> {
+  final search = TextEditingController();
+  final selected = <String>{};
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = search.text.trim().toLowerCase();
+    final items = widget.items
+        .where((item) => item.modelId.toLowerCase().contains(query))
+        .toList();
+    return AlertDialog(
+      title: const Text('选择官方模型'),
+      content: SizedBox(
+        width: 520,
+        height: 480,
+        child: Column(
+          children: [
+            TextField(
+              controller: search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: '搜索模型',
+                prefixIcon: Icon(Icons.search),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final item in items)
+                    CheckboxListTile(
+                      value: selected.contains(item.modelId),
+                      onChanged: (checked) => setState(() {
+                        if (checked ?? false) {
+                          selected.add(item.modelId);
+                        } else {
+                          selected.remove(item.modelId);
+                        }
+                      }),
+                      title: Text(item.modelId),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(selected.toList()),
+          child: Text('添加已选（${selected.length}）'),
+        ),
+      ],
     );
-    await ref
-        .read(providersControllerProvider.notifier)
-        .saveProvider(
-          write,
-          original: widget.original,
-          reauthorized: reauthorized,
-        );
-    if (mounted) Navigator.pop(context);
   }
 }
 
@@ -374,7 +1029,7 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('场景模型路由', style: Theme.of(context).textTheme.titleLarge),
-        const Text('优先级：请求临时覆盖 → 场景绑定 → 全局默认；备用换模仍需每次确认。'),
+        const Text('优先级：请求临时覆盖 → 页面最近使用 → 场景绑定 → 全局默认 → 首个可用模型。'),
         for (final slot in [
           'default',
           'word',
@@ -412,7 +1067,7 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
                                 modelId: model.modelId,
                               ),
                               child: Text(
-                                '${provider.name} / ${model.modelId} · ${provider.isLocal ? '本机' : '外部'}',
+                                '${provider.name} / ${ref.read(sessionControllerProvider.notifier).modelDisplayName(provider.providerId, model.modelId)} · ${provider.isLocal ? '本地模型' : '外部'}',
                               ),
                             ),
                       ],

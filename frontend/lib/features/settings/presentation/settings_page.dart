@@ -67,7 +67,8 @@ final class _SettingsPageState extends ConsumerState<SettingsPage> {
         unawaited(
           showDialog<void>(
             context: context,
-            builder: (_) => ProviderEditDialog(original: providers.first),
+            builder: (dialogContext) =>
+                ProviderEditDialog(original: providers.first),
           ),
         );
       },

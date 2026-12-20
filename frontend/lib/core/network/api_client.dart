@@ -21,11 +21,13 @@ class ApiClient {
     Map<String, dynamic>? query,
     Options? options,
     String? requestId,
+    CancelToken? cancelToken,
   }) async {
     final response = await dio.request<T>(
       path,
       data: body,
       queryParameters: query,
+      cancelToken: cancelToken,
       options: (options ?? context.options(requestId: requestId)).copyWith(
         method: method,
       ),
@@ -43,6 +45,7 @@ class ApiClient {
     Set<int> success = const {200},
     String? requestId,
     Options? options,
+    CancelToken? cancelToken,
   }) async {
     final response = await _raw<dynamic>(
       method,
@@ -51,6 +54,7 @@ class ApiClient {
       query: query,
       requestId: requestId,
       options: options,
+      cancelToken: cancelToken,
     );
     if (!success.contains(response.statusCode))
       throw ApiException.fromResponse(response);
@@ -180,12 +184,24 @@ class ApiClient {
       if (status != null) 'status': status.name,
     },
   );
-  Future<DocumentDetail> documentDetail(String docId) =>
-      _json('GET', '/documents/$docId', DocumentDetail.fromJson);
+  Future<DocumentDetail> documentDetail(
+    String docId, {
+    CancelToken? cancelToken,
+  }) => _json(
+    'GET',
+    '/documents/$docId',
+    DocumentDetail.fromJson,
+    cancelToken: cancelToken,
+  );
   Future<DocumentControlResponse> startDocument(
     String docId,
-    DocumentStartRequest request,
-  ) => _runControl('/documents/$docId/translate', request.toJson());
+    DocumentStartRequest request, {
+    CancelToken? cancelToken,
+  }) => _runControl(
+    '/documents/$docId/translate',
+    request.toJson(),
+    cancelToken: cancelToken,
+  );
   Stream<SseEvent> streamDocument(
     String docId, {
     String? runId,
@@ -197,18 +213,24 @@ class ApiClient {
     lastEventId: lastEventId,
     cancelToken: cancelToken,
   );
-  Future<DocumentControlResponse> pauseDocument(String docId) => _json(
+  Future<DocumentControlResponse> pauseDocument(
+    String docId, {
+    CancelToken? cancelToken,
+  }) => _json(
     'POST',
     '/documents/$docId/pause',
     DocumentControlResponse.fromJson,
     success: const {202},
+    cancelToken: cancelToken,
   );
   Future<DocumentControlResponse> resumeDocument(
     String docId, [
     DocumentResumeRequest? request,
+    CancelToken? cancelToken,
   ]) => _runControl(
     '/documents/$docId/resume',
     (request ?? const DocumentResumeRequest()).toJson(),
+    cancelToken: cancelToken,
   );
   Future<DocumentControlResponse> cancelDocument(String docId) => _json(
     'POST',
@@ -220,12 +242,18 @@ class ApiClient {
     String docId,
     String chunkId, [
     DocumentRetryRequest? request,
+    CancelToken? cancelToken,
   ]) => _runControl(
     '/documents/$docId/chunks/$chunkId/retry',
     (request ?? const DocumentRetryRequest()).toJson(),
+    cancelToken: cancelToken,
   );
 
-  Future<DocumentControlResponse> _runControl(String path, Json body) async {
+  Future<DocumentControlResponse> _runControl(
+    String path,
+    Json body, {
+    CancelToken? cancelToken,
+  }) async {
     final runId = context.newRequestId();
     final control = await _json(
       'POST',
@@ -234,6 +262,7 @@ class ApiClient {
       body: body,
       success: const {202},
       requestId: runId,
+      cancelToken: cancelToken,
     );
     if (control.runId != runId)
       throw ApiException(

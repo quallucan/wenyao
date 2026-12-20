@@ -230,7 +230,7 @@ final class GlossaryManager extends ConsumerWidget {
     );
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: Text(glossary == null ? '新建术语表' : '编辑 ${glossary.name}'),
         content: SizedBox(
           width: 520,
@@ -254,11 +254,11 @@ final class GlossaryManager extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('保存'),
           ),
         ],
@@ -320,12 +320,13 @@ final class GlossaryManager extends ConsumerWidget {
     if (!context.mounted) return;
     final name = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('导入术语表名称'),
         content: TextField(controller: nameController),
         actions: [
           FilledButton(
-            onPressed: () => Navigator.pop(context, nameController.text),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(nameController.text),
             child: const Text('导入'),
           ),
         ],
