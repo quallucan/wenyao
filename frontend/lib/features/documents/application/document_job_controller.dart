@@ -65,29 +65,67 @@ final class DocumentJobState {
 class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
   late DocumentSlotReducer _reducer;
   CancelToken? _cancelToken;
+  Timer? _detailRefreshTimer;
+  bool _detailLoading = false;
+  bool _detailReloadRequested = false;
   @override
   DocumentJobState build(String docId) {
     _reducer = DocumentSlotReducer(docId: docId, runId: '');
-    ref.onDispose(() => _cancelToken?.cancel('document controller disposed'));
+    ref.onDispose(() {
+      _detailRefreshTimer?.cancel();
+      _cancelToken?.cancel('document controller disposed');
+    });
     return DocumentJobState(slotState: _reducer.state);
   }
 
   String get _docId => arg;
   void setOverview(DocumentOverview overview) {
     state = state.copyWith(overview: overview, status: overview.status);
+    if (overview.hasSourcePdf) _loadDetailSilently();
   }
 
   Future<void> loadDetail() async {
+    if (_detailLoading) {
+      _detailReloadRequested = true;
+      return;
+    }
     final client = ref.read(sessionControllerProvider).client;
     if (client == null) return;
-    final detail = await client.documentDetail(_docId);
-    _reducer.alignDetail(detail);
-    state = state.copyWith(
-      overview: detail,
-      detail: detail,
-      slotState: _reducer.state,
-      status: detail.status,
-    );
+    _detailLoading = true;
+    try {
+      do {
+        _detailReloadRequested = false;
+        final detail = await client.documentDetail(_docId);
+        _reducer.alignDetail(detail);
+        state = state.copyWith(
+          overview: detail,
+          detail: detail,
+          slotState: _reducer.state,
+          status: detail.status,
+        );
+      } while (_detailReloadRequested);
+    } finally {
+      _detailLoading = false;
+    }
+  }
+
+  void _loadDetailSilently() {
+    unawaited(loadDetail().catchError((Object _) {}));
+  }
+
+  void _schedulePdfDetailRefresh({bool immediate = false}) {
+    final hasSourcePdf =
+        state.detail?.hasSourcePdf ?? state.overview?.hasSourcePdf ?? false;
+    if (!hasSourcePdf) return;
+    if (immediate) {
+      _detailRefreshTimer?.cancel();
+      _loadDetailSilently();
+      return;
+    }
+    if (_detailRefreshTimer?.isActive ?? false) return;
+    _detailRefreshTimer = Timer(const Duration(milliseconds: 450), () {
+      _loadDetailSilently();
+    });
   }
 
   Future<void> start({
@@ -197,10 +235,14 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
             state = state.copyWith(
               slotState: _reducer.applyDelta(event, runId: runId),
             );
+            _schedulePdfDetailRefresh();
           case ChunkStatusSseEvent():
             state = state.copyWith(
               slotState: _reducer.applyChunkStatus(event, runId: runId),
             );
+            if (event.status == BlockState.completed) {
+              _schedulePdfDetailRefresh();
+            }
           case WarningSseEvent():
             state = state.copyWith(retryAfterMs: event.warning.retryAfterMs);
           case DoneSseEvent():
@@ -210,6 +252,7 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
               retryAfterMs: null,
               connection: DocumentConnection.idle,
             );
+            _schedulePdfDetailRefresh(immediate: true);
           case ErrorSseEvent():
             final needsRetryRollback = _reducer.state.retryPreview != null;
             state = state.copyWith(

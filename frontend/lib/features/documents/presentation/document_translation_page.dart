@@ -14,6 +14,7 @@ import 'package:ai_translator/core/widgets/target_language_picker.dart';
 import 'package:ai_translator/features/documents/application/document_job_controller.dart';
 import 'package:ai_translator/features/documents/application/document_list_controller.dart';
 import 'package:ai_translator/features/documents/domain/document_slot_reducer.dart';
+import 'package:ai_translator/features/documents/presentation/pdf_synced_viewer.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/platform/desktop/desktop_integration.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
@@ -23,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 final documentDualPaneProvider = StateProvider<bool>((ref) => false);
+final documentPdfCompareProvider = StateProvider<bool>((ref) => true);
 
 final class DocumentTranslationPage extends ConsumerStatefulWidget {
   const DocumentTranslationPage({super.key, this.documentPicker});
@@ -615,23 +617,57 @@ final class _SelectedDocumentBody extends ConsumerWidget {
               ),
             ),
           ),
-        if (state.slotState.slots.isNotEmpty || state.active) ...[
+        if (state.slotState.slots.isNotEmpty ||
+            state.active ||
+            (state.detail?.hasSourcePdf == true &&
+                (state.detail?.pageCount ?? 0) > 0)) ...[
           Row(
             children: [
               const Expanded(child: Text('4 预览')),
               if (state.detail?.detectedLanguageLabel != null)
                 Chip(label: Text('【${state.detail!.detectedLanguageLabel}】')),
-              TextButton(
-                onPressed: () =>
-                    ref.read(documentDualPaneProvider.notifier).state = !ref
-                        .read(documentDualPaneProvider),
-                child: Text(
-                  ref.watch(documentDualPaneProvider) ? '单栏译文' : '原文-译文对照',
+              if (state.detail?.hasSourcePdf == true &&
+                  (state.detail?.pageCount ?? 0) > 0)
+                SegmentedButton<bool>(
+                  key: const Key('document-preview-mode'),
+                  segments: const [
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.picture_as_pdf_outlined),
+                      label: Text('原 PDF 对照'),
+                    ),
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.article_outlined),
+                      label: Text('整篇译文'),
+                    ),
+                  ],
+                  selected: {ref.watch(documentPdfCompareProvider)},
+                  onSelectionChanged: (selection) =>
+                      ref.read(documentPdfCompareProvider.notifier).state =
+                          selection.single,
+                )
+              else
+                TextButton(
+                  onPressed: () =>
+                      ref.read(documentDualPaneProvider.notifier).state = !ref
+                          .read(documentDualPaneProvider),
+                  child: Text(
+                    ref.watch(documentDualPaneProvider) ? '单栏译文' : '原文-译文对照',
+                  ),
                 ),
-              ),
             ],
           ),
-          WholeDocumentOutput(slotState: state.slotState),
+          if (state.detail?.hasSourcePdf == true &&
+              (state.detail?.pageCount ?? 0) > 0 &&
+              ref.watch(documentPdfCompareProvider))
+            PdfSyncedViewer(
+              docId: docId,
+              detail: state.detail!,
+              isRunning: state.active,
+            )
+          else
+            WholeDocumentOutput(slotState: state.slotState),
           if (state.slotState.exceptionSlots.isNotEmpty)
             _DocumentExceptionTray(
               docId: docId,

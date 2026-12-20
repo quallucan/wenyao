@@ -233,19 +233,32 @@ final class DocumentOverview extends DocumentSummary {
     required this.sections,
     required this.protection,
     required this.warnings,
+    this.pageCount,
+    this.hasSourcePdf = false,
   });
   final List<SectionNode> sections;
   final ProtectionStats protection;
   final List<WarningDto> warnings;
+  final int? pageCount;
+  final bool hasSourcePdf;
+  static const overviewOptionalKeys = {'page_count', 'has_source_pdf'};
   static const overviewKeys = {
     ...DocumentSummary.summaryKeys,
     'sections',
     'protection',
     'warnings',
+    ...overviewOptionalKeys,
   };
+  static final overviewRequiredKeys = overviewKeys.difference(
+    overviewOptionalKeys,
+  );
 
   factory DocumentOverview.fromJson(Json json) {
-    checkKeys(json, required: overviewKeys);
+    checkKeys(
+      json,
+      required: overviewRequiredKeys,
+      optional: overviewOptionalKeys,
+    );
     final base = DocumentSummary.fromJson({
       for (final key in DocumentSummary.summaryKeys) key: json[key],
     });
@@ -265,6 +278,10 @@ final class DocumentOverview extends DocumentSummary {
       sections: dtoList(json['sections'], SectionNode.fromJson),
       protection: ProtectionStats.fromJson(jsonMap(json['protection'])),
       warnings: dtoList(json['warnings'], WarningDto.fromJson),
+      pageCount: nullableInt(json['page_count'], 'page_count'),
+      hasSourcePdf: json['has_source_pdf'] == null
+          ? false
+          : boolValue(json['has_source_pdf'], 'has_source_pdf'),
     );
   }
 
@@ -285,6 +302,8 @@ final class DocumentOverview extends DocumentSummary {
     List<SectionNode>? sections,
     ProtectionStats? protection,
     List<WarningDto>? warnings,
+    Object? pageCount = undefined,
+    bool? hasSourcePdf,
   }) {
     final base = super.copyWith(
       docId: docId,
@@ -316,6 +335,8 @@ final class DocumentOverview extends DocumentSummary {
       sections: sections ?? this.sections,
       protection: protection ?? this.protection,
       warnings: warnings ?? this.warnings,
+      pageCount: pageCount == undefined ? this.pageCount : pageCount as int?,
+      hasSourcePdf: hasSourcePdf ?? this.hasSourcePdf,
     );
   }
 
@@ -325,6 +346,8 @@ final class DocumentOverview extends DocumentSummary {
     'sections': sections.map((v) => v.toJson()).toList(),
     'protection': protection.toJson(),
     'warnings': warnings.map((v) => v.toJson()).toList(),
+    if (pageCount != null) 'page_count': pageCount,
+    if (hasSourcePdf) 'has_source_pdf': true,
   };
 }
 
@@ -417,6 +440,100 @@ final class DocumentChunk extends JsonDto {
   };
 }
 
+final class FigureCaptionView extends JsonDto {
+  const FigureCaptionView({
+    required this.label,
+    required this.page,
+    required this.chunkIndex,
+    required this.sourceMarkdown,
+    this.translatedMarkdown,
+    required this.status,
+  });
+
+  final String label;
+  final int page;
+  final int chunkIndex;
+  final String sourceMarkdown;
+  final String? translatedMarkdown;
+  final BlockState status;
+
+  factory FigureCaptionView.fromJson(Json json) {
+    checkKeys(
+      json,
+      required: const {
+        'label',
+        'page',
+        'chunk_index',
+        'source_markdown',
+        'translated_markdown',
+        'status',
+      },
+    );
+    return FigureCaptionView(
+      label: stringValue(json['label']),
+      page: intValue(json['page']),
+      chunkIndex: intValue(json['chunk_index']),
+      sourceMarkdown: stringValue(json['source_markdown']),
+      translatedMarkdown: nullableString(json['translated_markdown']),
+      status: enumValue(json['status'], BlockState.values),
+    );
+  }
+
+  @override
+  Json toJson() => {
+    'label': label,
+    'page': page,
+    'chunk_index': chunkIndex,
+    'source_markdown': sourceMarkdown,
+    'translated_markdown': translatedMarkdown,
+    'status': status.name,
+  };
+}
+
+final class DocumentPageView extends JsonDto {
+  const DocumentPageView({
+    required this.page,
+    required this.translatedMarkdown,
+    this.figures = const [],
+    this.crossPageFromPrev = false,
+    this.crossPageToNext = false,
+  });
+
+  final int page;
+  final String translatedMarkdown;
+  final List<FigureCaptionView> figures;
+  final bool crossPageFromPrev;
+  final bool crossPageToNext;
+
+  factory DocumentPageView.fromJson(Json json) {
+    checkKeys(
+      json,
+      required: const {'page', 'translated_markdown', 'figures'},
+      optional: const {'cross_page_from_prev', 'cross_page_to_next'},
+    );
+    return DocumentPageView(
+      page: intValue(json['page']),
+      translatedMarkdown: stringValue(json['translated_markdown']),
+      figures: dtoList(json['figures'], FigureCaptionView.fromJson),
+      crossPageFromPrev: json['cross_page_from_prev'] == null
+          ? false
+          : boolValue(json['cross_page_from_prev']),
+      crossPageToNext: json['cross_page_to_next'] == null
+          ? false
+          : boolValue(json['cross_page_to_next']),
+    );
+  }
+
+  @override
+  Json toJson() => {
+    'page': page,
+    'translated_markdown': translatedMarkdown,
+    'figures': figures.map((v) => v.toJson()).toList(),
+    'cross_page_from_prev': crossPageFromPrev,
+    'cross_page_to_next': crossPageToNext,
+  };
+}
+
 final class DocumentDetail extends DocumentOverview {
   const DocumentDetail({
     required super.docId,
@@ -434,15 +551,19 @@ final class DocumentDetail extends DocumentOverview {
     required super.sections,
     required super.protection,
     required super.warnings,
+    super.pageCount,
+    super.hasSourcePdf,
     required this.chunks,
     required this.snapshot,
     this.lastEventId,
     this.error,
+    this.pages = const [],
   });
   final List<DocumentChunk> chunks;
   final String snapshot;
   final String? lastEventId;
   final ApiErrorDto? error;
+  final List<DocumentPageView> pages;
 
   factory DocumentDetail.fromJson(Json json) {
     const keys = {
@@ -451,8 +572,16 @@ final class DocumentDetail extends DocumentOverview {
       'snapshot',
       'last_event_id',
       'error',
+      'pages',
     };
-    checkKeys(json, required: keys);
+    checkKeys(
+      json,
+      required: keys.difference(const {
+        ...DocumentOverview.overviewOptionalKeys,
+        'pages',
+      }),
+      optional: const {...DocumentOverview.overviewOptionalKeys, 'pages'},
+    );
     final base = DocumentOverview.fromJson({
       for (final key in DocumentOverview.overviewKeys) key: json[key],
     });
@@ -472,12 +601,17 @@ final class DocumentDetail extends DocumentOverview {
       sections: base.sections,
       protection: base.protection,
       warnings: base.warnings,
+      pageCount: base.pageCount,
+      hasSourcePdf: base.hasSourcePdf,
       chunks: dtoList(json['chunks'], DocumentChunk.fromJson),
       snapshot: stringValue(json['snapshot']),
       lastEventId: nullableString(json['last_event_id']),
       error: json['error'] == null
           ? null
           : ApiErrorDto.fromJson(jsonMap(json['error'])),
+      pages: json['pages'] == null
+          ? const []
+          : dtoList(json['pages'], DocumentPageView.fromJson),
     );
   }
 
@@ -490,6 +624,7 @@ final class DocumentDetail extends DocumentOverview {
     int? completedChunks,
     double? progressPercent,
     Object? runId = undefined,
+    List<DocumentPageView>? pages,
   }) => DocumentDetail(
     docId: docId,
     fileName: fileName,
@@ -506,12 +641,15 @@ final class DocumentDetail extends DocumentOverview {
     sections: sections,
     protection: protection,
     warnings: warnings,
+    pageCount: pageCount,
+    hasSourcePdf: hasSourcePdf,
     chunks: chunks ?? this.chunks,
     snapshot: snapshot ?? this.snapshot,
     lastEventId: lastEventId == undefined
         ? this.lastEventId
         : lastEventId as String?,
     error: error == undefined ? this.error : error as ApiErrorDto?,
+    pages: pages ?? this.pages,
   );
 
   @override
@@ -521,6 +659,7 @@ final class DocumentDetail extends DocumentOverview {
     'snapshot': snapshot,
     'last_event_id': lastEventId,
     'error': error?.toJson(),
+    if (pages.isNotEmpty) 'pages': pages.map((v) => v.toJson()).toList(),
   };
 }
 
