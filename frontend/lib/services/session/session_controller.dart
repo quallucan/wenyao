@@ -33,6 +33,7 @@ final class SessionState {
     this.temporaryRoutes = const {},
     this.lastRoutes = const {},
     this.modelDisplayNames = const {},
+    this.thinkingEnabled = false,
   });
   final SessionStatus status;
   final ApiClient? client;
@@ -49,6 +50,7 @@ final class SessionState {
   final Map<TaskType, Route?> temporaryRoutes;
   final Map<TaskType, Route> lastRoutes;
   final Map<String, String> modelDisplayNames;
+  final bool thinkingEnabled;
   bool get isReady =>
       status == SessionStatus.ready || status == SessionStatus.degraded;
   bool get pdfEnabled => health?.typstAvailable ?? false;
@@ -69,6 +71,7 @@ final class SessionState {
     Map<TaskType, Route?>? temporaryRoutes,
     Map<TaskType, Route>? lastRoutes,
     Map<String, String>? modelDisplayNames,
+    bool? thinkingEnabled,
   }) => SessionState(
     status: status ?? this.status,
     client: client ?? this.client,
@@ -85,6 +88,7 @@ final class SessionState {
     temporaryRoutes: temporaryRoutes ?? this.temporaryRoutes,
     lastRoutes: lastRoutes ?? this.lastRoutes,
     modelDisplayNames: modelDisplayNames ?? this.modelDisplayNames,
+    thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
   );
 }
 
@@ -160,6 +164,7 @@ class SessionController extends Notifier<SessionState> {
       state = state.copyWith(
         lastRoutes: bootstrap.lastRoutes,
         modelDisplayNames: bootstrap.modelDisplayNames,
+        thinkingEnabled: bootstrap.thinkingEnabled,
       );
       if (bootstrap.mode == BackendModePreference.remote) {
         await _startRemote(bootstrap);
@@ -295,6 +300,7 @@ class SessionController extends Notifier<SessionState> {
       notices: [if (degraded) 'Typst 不可用：PDF 导出已禁用，Markdown 导出仍可使用。'],
       lastRoutes: state.lastRoutes,
       modelDisplayNames: state.modelDisplayNames,
+      thinkingEnabled: state.thinkingEnabled,
     );
     unawaited(_loadAuxiliary(client));
   }
@@ -347,7 +353,9 @@ class SessionController extends Notifier<SessionState> {
   Future<void> switchMode(ClientBootstrap bootstrap) async {
     state = state.copyWith(status: SessionStatus.recovering);
     await ref.read(subscriptionRegistryProvider.notifier).abortAll();
-    await _dependencies.bootstrapStore.save(bootstrap);
+    await _dependencies.bootstrapStore.save(
+      bootstrap.copyWith(thinkingEnabled: state.thinkingEnabled),
+    );
     await bootstrapSession();
   }
 
@@ -358,6 +366,12 @@ class SessionController extends Notifier<SessionState> {
       state = state.copyWith(settings: settings);
   void applyProviders(List<ProviderDto> providers) =>
       state = state.copyWith(providers: providers);
+  void setThinkingEnabled(bool value) {
+    if (state.thinkingEnabled == value) return;
+    state = state.copyWith(thinkingEnabled: value);
+    unawaited(saveClientPreferences());
+  }
+
   void setTemporaryRoute(TaskType task, Route? route) {
     final lastRoutes = {...state.lastRoutes};
     if (route == null) {
@@ -436,17 +450,31 @@ class SessionController extends Notifier<SessionState> {
       current.copyWith(
         lastRoutes: state.lastRoutes,
         modelDisplayNames: state.modelDisplayNames,
+        thinkingEnabled: state.thinkingEnabled,
       ),
     );
   }
 
   Future<void> shutdown() async {
     await ref.read(subscriptionRegistryProvider.notifier).abortAll();
-    final supervisor = _supervisor;
-    if (supervisor != null) {
-      await supervisor.shutdown();
+    final client = _client;
+    _client = null;
+    if (client != null) {
+      try {
+        await client.close();
+      } on Object {
+        // Closing the local UI must continue even if transport cleanup fails.
+      }
     }
-    await _disposeResources();
+    final supervisor = _supervisor;
+    _supervisor = null;
+    if (supervisor != null) {
+      try {
+        await supervisor.shutdown();
+      } on Object {
+        // The supervisor applies its own bounded kill fallback.
+      }
+    }
   }
 
   Future<void> _disposeResources() async {

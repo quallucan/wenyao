@@ -121,6 +121,7 @@ void main() {
             client: api,
             providers: [provider],
             catalog: testCatalog,
+            thinkingEnabled: true,
           ),
         ),
       );
@@ -154,6 +155,9 @@ void main() {
 
       await tester.tap(find.byKey(const Key('document-start')));
       await tester.pumpAndSettle();
+      expect(find.textContaining('文档翻译默认使用所选模型的全量上下文窗口'), findsOneWidget);
+      expect(find.text('当前模型：gpt-test'), findsOneWidget);
+      expect(find.text('深度思考：已开启'), findsOneWidget);
       await tester.tap(find.text('确认开始'));
       await tester.pump();
       await tester.pump();
@@ -166,6 +170,14 @@ void main() {
       expect(find.text('翻译中…'), findsWidgets);
       expect(find.text('翻译中… 已完成 0 / 6 块'), findsOneWidget);
       expect(find.byKey(const Key('document-interrupt')), findsOneWidget);
+      expect(
+        find.byKey(const Key('document-interrupt-inline')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('document-unified-output')), findsOneWidget);
+      expect(find.textContaining('首块完成后将整块呈现结果'), findsOneWidget);
+      expect(startRequest?.fullContext, isTrue);
+      expect(startRequest?.thinkingEnabled, isTrue);
       expect(startRequest?.modelOverride?.providerId, 'p1');
       expect(startRequest?.modelOverride?.modelId, 'gpt-test');
 

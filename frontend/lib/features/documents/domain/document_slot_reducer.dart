@@ -7,6 +7,7 @@ final class DocumentChunkSlot {
     required this.chunkIndex,
     this.sourceMarkdown = '',
     this.translatedMarkdown,
+    this.settledMarkdown,
     this.status = BlockState.pending,
     this.errorCode,
     this.revision = 0,
@@ -17,6 +18,7 @@ final class DocumentChunkSlot {
   final int chunkIndex;
   final String sourceMarkdown;
   final String? translatedMarkdown;
+  final String? settledMarkdown;
   final BlockState status;
   final ApiErrorCode? errorCode;
   final int revision;
@@ -30,6 +32,7 @@ final class DocumentChunkSlot {
     String? chunkId,
     String? sourceMarkdown,
     Object? translatedMarkdown = undefined,
+    Object? settledMarkdown = undefined,
     BlockState? status,
     Object? errorCode = undefined,
     int? revision,
@@ -42,6 +45,9 @@ final class DocumentChunkSlot {
     translatedMarkdown: translatedMarkdown == undefined
         ? this.translatedMarkdown
         : translatedMarkdown as String?,
+    settledMarkdown: settledMarkdown == undefined
+        ? this.settledMarkdown
+        : settledMarkdown as String?,
     status: status ?? this.status,
     errorCode: errorCode == undefined
         ? this.errorCode
@@ -72,6 +78,29 @@ final class DocumentSlotState {
   List<int> get orderedIndices => slots.keys.toList()..sort();
   List<DocumentChunkSlot> get orderedSlots =>
       orderedIndices.map((index) => slots[index]!).toList();
+  List<DocumentChunkSlot> get exceptionSlots => orderedSlots
+      .where(
+        (slot) =>
+            slot.status == BlockState.preserved ||
+            slot.status == BlockState.failed,
+      )
+      .toList();
+  String get wholeSourceMarkdown => orderedSlots
+      .map((slot) => slot.sourceMarkdown.trim())
+      .where((text) => text.isNotEmpty)
+      .join('\n\n');
+  String get wholeTranslatedMarkdown {
+    if (finalText != null && finalText!.isNotEmpty) return finalText!;
+    return orderedSlots
+        .where(
+          (slot) =>
+              slot.status == BlockState.completed ||
+              slot.status == BlockState.preserved,
+        )
+        .map((slot) => slot.settledMarkdown?.trim() ?? '')
+        .where((text) => text.isNotEmpty)
+        .join('\n\n');
+  }
 }
 
 final class DocumentSlotReducer {
@@ -93,6 +122,11 @@ final class DocumentSlotReducer {
           translatedMarkdown: chunk.status == BlockState.preserved
               ? (chunk.translatedMarkdown ?? chunk.sourceMarkdown)
               : chunk.translatedMarkdown,
+          settledMarkdown:
+              chunk.status == BlockState.completed ||
+                  chunk.status == BlockState.preserved
+              ? (chunk.translatedMarkdown ?? chunk.sourceMarkdown)
+              : null,
           status: chunk.status,
           errorCode: chunk.errorCode,
         ),
@@ -121,6 +155,11 @@ final class DocumentSlotReducer {
       final updated = preview.copyWith(
         chunkId: event.chunkId,
         status: event.status,
+        settledMarkdown:
+            event.status == BlockState.completed ||
+                event.status == BlockState.preserved
+            ? preview.displayText
+            : null,
         lastSequence: event.sequence,
         revision: preview.revision + 1,
       );
@@ -146,6 +185,14 @@ final class DocumentSlotReducer {
             .copyWith(
               chunkId: event.chunkId,
               status: event.status,
+              settledMarkdown:
+                  event.status == BlockState.completed ||
+                      event.status == BlockState.preserved
+                  ? (old?.translatedMarkdown ??
+                        (event.status == BlockState.preserved
+                            ? old?.sourceMarkdown
+                            : null))
+                  : old?.settledMarkdown,
               lastSequence: event.sequence,
               revision: (old?.revision ?? 0) + 1,
             );

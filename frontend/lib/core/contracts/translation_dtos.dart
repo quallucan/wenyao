@@ -35,6 +35,7 @@ abstract class TranslationRequest extends JsonDto {
     this.providerId,
     this.modelId,
     this.stream = true,
+    this.thinkingEnabled = false,
   });
   final String sourceLanguage;
   final String targetLanguage;
@@ -43,6 +44,7 @@ abstract class TranslationRequest extends JsonDto {
   final String? providerId;
   final String? modelId;
   final bool stream;
+  final bool thinkingEnabled;
 
   Json commonJson() => {
     'source_language': sourceLanguage,
@@ -52,6 +54,7 @@ abstract class TranslationRequest extends JsonDto {
     'provider_id': providerId,
     'model_id': modelId,
     'stream': stream,
+    'thinking_enabled': thinkingEnabled,
   };
 
   static void validateRoute(String? providerId, String? modelId) {
@@ -73,6 +76,7 @@ final class WordRequest extends TranslationRequest {
     super.providerId,
     super.modelId,
     super.stream,
+    super.thinkingEnabled,
   });
   final String query;
   factory WordRequest.fromJson(Json json) {
@@ -87,6 +91,7 @@ final class WordRequest extends TranslationRequest {
         'provider_id',
         'model_id',
         'stream',
+        'thinking_enabled',
       },
     );
     final request = WordRequest(
@@ -106,6 +111,9 @@ final class WordRequest extends TranslationRequest {
       providerId: nullableString(json['provider_id']),
       modelId: nullableString(json['model_id']),
       stream: json['stream'] == null ? true : boolValue(json['stream']),
+      thinkingEnabled: json['thinking_enabled'] == null
+          ? false
+          : boolValue(json['thinking_enabled']),
     );
     TranslationRequest.validateRoute(request.providerId, request.modelId);
     return request;
@@ -119,6 +127,7 @@ final class WordRequest extends TranslationRequest {
     Object? providerId = undefined,
     Object? modelId = undefined,
     bool? stream,
+    bool? thinkingEnabled,
   }) => WordRequest(
     query: query ?? this.query,
     sourceLanguage: sourceLanguage ?? this.sourceLanguage,
@@ -132,6 +141,7 @@ final class WordRequest extends TranslationRequest {
         : providerId as String?,
     modelId: modelId == undefined ? this.modelId : modelId as String?,
     stream: stream ?? this.stream,
+    thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
   );
   @override
   Json toJson() => {'query': query, ...commonJson()};
@@ -147,6 +157,7 @@ final class TextRequest extends TranslationRequest {
     super.providerId,
     super.modelId,
     super.stream,
+    super.thinkingEnabled,
   });
   final String query;
   factory TextRequest.fromJson(Json json) {
@@ -161,6 +172,7 @@ final class TextRequest extends TranslationRequest {
         'provider_id',
         'model_id',
         'stream',
+        'thinking_enabled',
       },
     );
     final request = TextRequest(
@@ -180,6 +192,9 @@ final class TextRequest extends TranslationRequest {
       providerId: nullableString(json['provider_id']),
       modelId: nullableString(json['model_id']),
       stream: json['stream'] == null ? true : boolValue(json['stream']),
+      thinkingEnabled: json['thinking_enabled'] == null
+          ? false
+          : boolValue(json['thinking_enabled']),
     );
     TranslationRequest.validateRoute(request.providerId, request.modelId);
     return request;
@@ -193,6 +208,7 @@ final class TextRequest extends TranslationRequest {
     Object? providerId = undefined,
     Object? modelId = undefined,
     bool? stream,
+    bool? thinkingEnabled,
   }) => TextRequest(
     query: query ?? this.query,
     sourceLanguage: sourceLanguage ?? this.sourceLanguage,
@@ -206,6 +222,7 @@ final class TextRequest extends TranslationRequest {
         : providerId as String?,
     modelId: modelId == undefined ? this.modelId : modelId as String?,
     stream: stream ?? this.stream,
+    thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
   );
   @override
   Json toJson() => {'query': query, ...commonJson()};

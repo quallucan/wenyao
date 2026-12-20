@@ -122,16 +122,19 @@ void main() {
   setUp(() => api = MockApiClient());
 
   test('document start aligns Detail, streams slots, retries chunk, and exports Markdown', () async {
+    DocumentStartRequest? startRequest;
+    DocumentRetryRequest? retryRequest;
     when(
       () =>
           api.startDocument(doc, any(), cancelToken: any(named: 'cancelToken')),
-    ).thenAnswer(
-      (_) async => const DocumentControlResponse(
+    ).thenAnswer((invocation) async {
+      startRequest = invocation.positionalArguments[1] as DocumentStartRequest;
+      return const DocumentControlResponse(
         docId: doc,
         runId: run,
         status: JobState.running,
-      ),
-    );
+      );
+    });
     when(() => api.documentDetail(doc, cancelToken: any(named: 'cancelToken')))
         .thenAnswer((_) async => detail());
     when(
@@ -149,18 +152,25 @@ void main() {
         doneEvent(run, 'final snapshot'),
       ]),
     );
-    when(() => api.retryChunk(doc, chunk, any(), any())).thenAnswer(
-      (_) async => const DocumentControlResponse(
+    when(() => api.retryChunk(doc, chunk, any(), any())).thenAnswer((
+      invocation,
+    ) async {
+      retryRequest = invocation.positionalArguments[2] as DocumentRetryRequest;
+      return const DocumentControlResponse(
         docId: doc,
         runId: retryRun,
         status: JobState.running,
-      ),
+      );
+    });
+    final container = testContainer(
+      readySession(client: api, thinkingEnabled: true),
     );
-    final container = testContainer(readySession(client: api));
     final controller = container.read(
       documentJobControllerProvider(doc).notifier,
     )..setOverview(detail(status: JobState.ready));
     await controller.start();
+    expect(startRequest?.thinkingEnabled, isTrue);
+    expect(startRequest?.fullContext, isTrue);
     expect(
       container.read(documentJobControllerProvider(doc)).status,
       JobState.completed,
@@ -190,6 +200,7 @@ void main() {
       ]),
     );
     await controller.retryChunk(0, extraPrompt: '采用量子力学术语');
+    expect(retryRequest?.thinkingEnabled, isTrue);
     expect(
       container
           .read(documentJobControllerProvider(doc))
@@ -221,6 +232,35 @@ void main() {
       File('${temp.path}/translation.md'),
     );
     expect(File('${temp.path}/translation.md').readAsStringSync(), '# 译文\n');
+  });
+
+  test('resume propagates thinking preference', () async {
+    DocumentResumeRequest? resumeRequest;
+    when(() => api.resumeDocument(doc, any(), any()))
+        .thenAnswer((invocation) async {
+          resumeRequest =
+              invocation.positionalArguments[1] as DocumentResumeRequest;
+          return const DocumentControlResponse(
+            docId: doc,
+            runId: run,
+            status: JobState.running,
+          );
+        });
+    when(() => api.documentDetail(doc, cancelToken: any(named: 'cancelToken')))
+        .thenAnswer((_) async => detail());
+    when(
+      () => api.streamDocument(
+        doc,
+        runId: any(named: 'runId'),
+        lastEventId: any(named: 'lastEventId'),
+        cancelToken: any(named: 'cancelToken'),
+      ),
+    ).thenAnswer((_) => const Stream<SseEvent>.empty());
+    final container = testContainer(
+      readySession(client: api, thinkingEnabled: true),
+    );
+    await container.read(documentJobControllerProvider(doc).notifier).resume();
+    expect(resumeRequest?.thinkingEnabled, isTrue);
   });
 
   test(

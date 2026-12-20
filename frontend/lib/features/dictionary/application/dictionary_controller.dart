@@ -5,6 +5,7 @@ import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/language/language_catalog.dart';
 import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/features/dictionary/domain/dictionary_stream_parser.dart';
+import 'package:ai_translator/features/history/application/history_controller.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -132,6 +133,7 @@ final class DictionaryController extends Notifier<DictionaryState> {
           targetLanguage: state.target.value,
           providerId: route?.providerId,
           modelId: route?.modelId,
+          thinkingEnabled: ref.read(sessionControllerProvider).thinkingEnabled,
         ),
         cancelToken: token,
         requestId: requestId,
@@ -155,6 +157,11 @@ final class DictionaryController extends Notifier<DictionaryState> {
               result: _parser.complete(event.finalText),
               historyId: event.response.historyId,
               retryAfterMs: null,
+            );
+            unawaited(
+              ref
+                  .read(historyControllerProvider.notifier)
+                  .refreshIfMatching(TaskType.word),
             );
           case ErrorSseEvent():
             state = state.copyWith(

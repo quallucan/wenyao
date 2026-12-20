@@ -37,6 +37,7 @@ SessionState readySession({
   Catalog? catalog,
   Health? health,
   Info? info,
+  bool thinkingEnabled = false,
 }) => SessionState(
   status: SessionStatus.ready,
   client: client,
@@ -46,6 +47,7 @@ SessionState readySession({
   providers: providers,
   catalog: catalog,
   trustDomainKey: 'test:trust-domain',
+  thinkingEnabled: thinkingEnabled,
 );
 
 class TestSessionController extends SessionController {

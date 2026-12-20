@@ -115,6 +115,8 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
           targetLanguage: language.target.value,
           sourceLanguage: language.source.value,
           modelOverride: route,
+          thinkingEnabled: ref.read(sessionControllerProvider).thinkingEnabled,
+          fullContext: true,
         ),
         cancelToken: token,
       );
@@ -273,7 +275,13 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
       error: null,
     );
     try {
-      final control = await client.resumeDocument(_docId, request, token);
+      final control = await client.resumeDocument(
+        _docId,
+        request.copyWith(
+          thinkingEnabled: ref.read(sessionControllerProvider).thinkingEnabled,
+        ),
+        token,
+      );
       if (token.isCancelled || state.status == JobState.cancelled) return;
       await _alignAfterControl(control.runId, cancelToken: token);
       if (token.isCancelled || state.status == JobState.cancelled) return;
@@ -337,6 +345,7 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
         DocumentRetryRequest(
           modelOverride: modelOverride,
           extraPrompt: extraPrompt,
+          thinkingEnabled: ref.read(sessionControllerProvider).thinkingEnabled,
         ),
         token,
       );

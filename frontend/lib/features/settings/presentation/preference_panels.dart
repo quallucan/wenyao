@@ -24,10 +24,10 @@ final class UiPreferencesPanel extends ConsumerWidget {
           value: ui.theme,
           decoration: const InputDecoration(labelText: '主题'),
           items: const [
-            'system',
-            'light',
-            'dark',
-          ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            DropdownMenuItem(value: 'system', child: Text('跟随系统')),
+            DropdownMenuItem(value: 'light', child: Text('浅色模式')),
+            DropdownMenuItem(value: 'dark', child: Text('深色模式')),
+          ],
           onChanged: (v) => ref
               .read(settingsControllerProvider.notifier)
               .updateDraft(settings.copyWith(ui: ui.copyWith(theme: v))),
@@ -36,10 +36,16 @@ final class UiPreferencesPanel extends ConsumerWidget {
           value: ui.uiFont,
           decoration: const InputDecoration(labelText: 'UI 字体'),
           items: const [
-            'system',
-            'Noto Sans CJK SC',
-            'Segoe UI Variable',
-          ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            DropdownMenuItem(value: 'system', child: Text('跟随系统')),
+            DropdownMenuItem(
+              value: 'Noto Sans CJK SC',
+              child: Text('Noto Sans CJK SC'),
+            ),
+            DropdownMenuItem(
+              value: 'Segoe UI Variable',
+              child: Text('Segoe UI Variable'),
+            ),
+          ],
           onChanged: (v) => ref
               .read(settingsControllerProvider.notifier)
               .updateDraft(settings.copyWith(ui: ui.copyWith(uiFont: v))),
@@ -73,9 +79,9 @@ final class UiPreferencesPanel extends ConsumerWidget {
           value: ui.density,
           decoration: const InputDecoration(labelText: '布局密度'),
           items: const [
-            'comfortable',
-            'compact',
-          ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            DropdownMenuItem(value: 'comfortable', child: Text('舒适')),
+            DropdownMenuItem(value: 'compact', child: Text('紧凑')),
+          ],
           onChanged: (v) => ref
               .read(settingsControllerProvider.notifier)
               .updateDraft(settings.copyWith(ui: ui.copyWith(density: v))),
@@ -92,14 +98,18 @@ final class UiPreferencesPanel extends ConsumerWidget {
           value: settings.pdf.paper,
           decoration: const InputDecoration(labelText: 'PDF 纸张'),
           items: const [
-            'a4',
-            'letter',
-          ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            DropdownMenuItem(value: 'a4', child: Text('A4')),
+            DropdownMenuItem(value: 'letter', child: Text('Letter')),
+          ],
           onChanged: (v) => ref
               .read(settingsControllerProvider.notifier)
               .updateDraft(
                 settings.copyWith(pdf: settings.pdf.copyWith(paper: v)),
               ),
+        ),
+        Text(
+          'PDF 正文字号（pt）：${settings.pdf.fontPt}',
+          style: Theme.of(context).textTheme.labelLarge,
         ),
         Slider(
           min: 8,
@@ -112,6 +122,10 @@ final class UiPreferencesPanel extends ConsumerWidget {
               .updateDraft(
                 settings.copyWith(pdf: settings.pdf.copyWith(fontPt: v)),
               ),
+        ),
+        Text(
+          'PDF 页边距（mm）：${settings.pdf.marginMm}',
+          style: Theme.of(context).textTheme.labelLarge,
         ),
         Slider(
           min: 10,
@@ -192,31 +206,35 @@ final class _RuntimePrivacyPanelState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    session.info?.mode == 'remote'
-                        ? 'Remote Backend'
-                        : 'Local Sidecar',
+                    session.info?.mode == 'remote' ? '远程后端模式' : '本地 Sidecar 模式',
                   ),
                   Text(
-                    'Health ${session.health?.status ?? '-'} · DB ${session.health?.db ?? '-'} · Typst ${session.health?.typstAvailable ?? false}',
+                    '服务状态：${switch (session.health?.status) {
+                      'ready' => '正常',
+                      'degraded' => '降级',
+                      _ => '未知',
+                    }} · 数据库：${switch (session.health?.db) {
+                      'ok' => '正常',
+                      'locked' => '锁定',
+                      _ => '未知',
+                    }} · Typst PDF：${session.health?.typstAvailable == true ? '可用' : '不可用'}',
                   ),
                   Text('信任域 ${session.trustDomainKey}'),
                   if (session.info?.mode == 'remote')
-                    const Text('远程模式不启动 Sidecar、不调用 shutdown、不发送 local_path。'),
+                    const Text('远程模式不启动 Sidecar、不调用关闭接口、不发送本地文件路径。'),
                 ],
               ),
             ),
           ),
           TextField(
             controller: _url,
-            decoration: const InputDecoration(
-              labelText: 'Remote HTTPS Base URL',
-            ),
+            decoration: const InputDecoration(labelText: '远程后端 HTTPS 地址'),
           ),
           TextField(
             controller: _bearer,
             obscureText: true,
             decoration: const InputDecoration(
-              labelText: 'Remote Bearer（只写，存入系统凭证库）',
+              labelText: '远程访问 Bearer 令牌（只写，存入系统凭证库）',
             ),
           ),
           FilledButton(
@@ -258,9 +276,14 @@ final class _RuntimePrivacyPanelState
           const Divider(),
           DropdownButtonFormField<String>(
             value: settings.detectorProvider,
-            decoration: const InputDecoration(labelText: 'LanguageDetector'),
+            decoration: const InputDecoration(labelText: '源语言检测器'),
             items: detectors
-                .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                .map(
+                  (v) => DropdownMenuItem(
+                    value: v,
+                    child: Text(v == 'llm_auto' ? '由大模型自动判断（默认）' : v),
+                  ),
+                )
                 .toList(),
             onChanged: (v) => ref
                 .read(settingsControllerProvider.notifier)
@@ -277,7 +300,7 @@ final class _RuntimePrivacyPanelState
           ),
           DropdownButtonFormField<int>(
             value: settings.detectorTimeoutMs,
-            decoration: const InputDecoration(labelText: '检测超时 ms'),
+            decoration: const InputDecoration(labelText: '检测超时（毫秒）'),
             items: const [10, 50, 100, 150, 250, 500]
                 .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
                 .toList(),
@@ -310,7 +333,7 @@ final class _RuntimePrivacyPanelState
           ),
           TextButton(
             onPressed: () => _deleteHistory(context, ref),
-            child: const Text('无筛选批删历史（confirm_all 二次确认）'),
+            child: const Text('清空全部历史记录（需二次确认）'),
           ),
         ],
       ),
@@ -353,7 +376,7 @@ final class ConfigTransferPanel extends ConsumerWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text('脱敏配置导入 / 导出', style: Theme.of(context).textTheme.titleLarge),
-      const Text('Bundle 不包含 API Key、秘密头、远程 Token、本机路径、窗口位置或保存目录。'),
+      const Text('配置包不包含 API Key、秘密请求头、远程 Token、本机路径、窗口位置或保存目录。'),
       FilledButton.icon(
         onPressed: () => _export(context, ref),
         icon: const Icon(Icons.upload),
@@ -394,8 +417,8 @@ final class ConfigTransferPanel extends ConsumerWidget {
       builder: (dialogContext) => AlertDialog(
         title: const Text('预览配置导入影响'),
         content: Text(
-          'schema_version=${bundle.schemaVersion}\n合并 ${bundle.providers.length} 个 Provider，替换全部 Settings。\n'
-          '新增或缺钥 Provider 导入后需重新录入凭证；连接变化冲突将原样报错。',
+          '配置版本 v${bundle.schemaVersion}，将合并 ${bundle.providers.length} 个模型提供商并替换全部设置。\n'
+          '新增或缺少密钥的模型提供商在导入后需重新录入凭证；连接变化冲突将原样报错。',
         ),
         actions: [
           TextButton(

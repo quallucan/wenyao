@@ -6,9 +6,21 @@ import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 String adapterDisplayLabel(AdapterType adapter) => switch (adapter) {
-  AdapterType.openai_compatible => 'OpenAI兼容',
+  AdapterType.openai_compatible => 'OpenAI 兼容',
   AdapterType.anthropic => 'Anthropic',
   AdapterType.gemini => 'Google Gemini',
+};
+
+String proxyModeDisplayLabel(ProxyMode mode) => switch (mode) {
+  ProxyMode.direct => '直连',
+  ProxyMode.system => '跟随系统代理',
+  ProxyMode.manual => '手动代理',
+};
+
+String modelOriginDisplayLabel(ModelOrigin origin) => switch (origin) {
+  ModelOrigin.remote => '远端',
+  ModelOrigin.configured => '已配置',
+  ModelOrigin.both => '已配置（远端可用）',
 };
 
 final class ProviderPreset {
@@ -201,12 +213,16 @@ final class ProvidersPanel extends ConsumerWidget {
                 ),
                 if (state.diagnosticsByProvider[provider.providerId] != null)
                   Text(
-                    'ok=${state.diagnosticsByProvider[provider.providerId]!.ok} · ${state.diagnosticsByProvider[provider.providerId]!.latencyMs}ms · TTFT ${state.diagnosticsByProvider[provider.providerId]!.ttftMs ?? '-'}ms',
+                    state.diagnosticsByProvider[provider.providerId]!.ok
+                        ? '连接正常 · 延迟 ${state.diagnosticsByProvider[provider.providerId]!.latencyMs}ms · 首字 TTFT ${state.diagnosticsByProvider[provider.providerId]!.ttftMs ?? '-'}ms'
+                        : '连接失败 · 延迟 ${state.diagnosticsByProvider[provider.providerId]!.latencyMs}ms · 首字 TTFT ${state.diagnosticsByProvider[provider.providerId]!.ttftMs ?? '-'}ms',
                   ),
                 if (state.modelsByProvider[provider.providerId] != null) ...[
                   for (final model
                       in state.modelsByProvider[provider.providerId]!.items)
-                    Text('${model.modelId} · ${model.origin.name}'),
+                    Text(
+                      '${model.modelId} · ${modelOriginDisplayLabel(model.origin)}',
+                    ),
                   for (final warning
                       in state.modelsByProvider[provider.providerId]!.warnings)
                     ErrorFeedbackBanner(
@@ -398,15 +414,25 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
 
   Future<void> _editModel([int? index]) async {
     final original = index == null ? null : modelProfiles[index];
-    final result = await showDialog<({String modelId, String displayName})>(
-      context: context,
-      builder: (dialogContext) => _ModelEditDialog(
-        modelId: original?.modelId ?? '',
-        displayName: original == null
-            ? ''
-            : displayNames[original.modelId] ?? '',
-      ),
-    );
+    final result =
+        await showDialog<
+          ({
+            String modelId,
+            String displayName,
+            int contextWindow,
+            int maxTokens,
+          })
+        >(
+          context: context,
+          builder: (dialogContext) => _ModelEditDialog(
+            modelId: original?.modelId ?? '',
+            displayName: original == null
+                ? ''
+                : displayNames[original.modelId] ?? '',
+            contextWindow: original?.contextWindow ?? 128000,
+            maxTokens: original?.maxTokens ?? 16384,
+          ),
+        );
     if (result == null || !mounted) return;
     final duplicate = modelProfiles.asMap().entries.any(
       (entry) => entry.key != index && entry.value.modelId == result.modelId,
@@ -418,12 +444,18 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     setState(() {
       if (index == null) {
         modelProfiles.add(
-          ModelProfile(modelId: result.modelId, contextWindow: 8192),
+          ModelProfile(
+            modelId: result.modelId,
+            contextWindow: result.contextWindow,
+            maxTokens: result.maxTokens,
+          ),
         );
       } else {
         final oldId = modelProfiles[index].modelId;
         modelProfiles[index] = modelProfiles[index].copyWith(
           modelId: result.modelId,
+          contextWindow: result.contextWindow,
+          maxTokens: result.maxTokens,
         );
         displayNames.remove(oldId);
       }
@@ -526,7 +558,13 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
       setState(() {
         for (final id in selected) {
           if (!modelProfiles.any((model) => model.modelId == id)) {
-            modelProfiles.add(ModelProfile(modelId: id, contextWindow: 8192));
+            modelProfiles.add(
+              ModelProfile(
+                modelId: id,
+                contextWindow: 128000,
+                maxTokens: 16384,
+              ),
+            );
           }
         }
         formMessage = unavailable
@@ -558,7 +596,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
             ),
             DropdownButtonFormField<AdapterType>(
               initialValue: adapter,
-              decoration: const InputDecoration(labelText: 'Adapter'),
+              decoration: const InputDecoration(labelText: '协议类型'),
               items: AdapterType.values
                   .map(
                     (value) => DropdownMenuItem(
@@ -591,8 +629,10 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
               decoration: const InputDecoration(labelText: '代理'),
               items: ProxyMode.values
                   .map(
-                    (value) =>
-                        DropdownMenuItem(value: value, child: Text(value.name)),
+                    (value) => DropdownMenuItem(
+                      value: value,
+                      child: Text(proxyModeDisplayLabel(value)),
+                    ),
                   )
                   .toList(),
               onChanged: (value) =>
@@ -863,9 +903,16 @@ final class _CustomHeadersDialogState extends State<_CustomHeadersDialog> {
 }
 
 final class _ModelEditDialog extends StatefulWidget {
-  const _ModelEditDialog({required this.modelId, required this.displayName});
+  const _ModelEditDialog({
+    required this.modelId,
+    required this.displayName,
+    required this.contextWindow,
+    required this.maxTokens,
+  });
   final String modelId;
   final String displayName;
+  final int contextWindow;
+  final int maxTokens;
   @override
   State<_ModelEditDialog> createState() => _ModelEditDialogState();
 }
@@ -873,18 +920,24 @@ final class _ModelEditDialog extends StatefulWidget {
 final class _ModelEditDialogState extends State<_ModelEditDialog> {
   late final TextEditingController modelId;
   late final TextEditingController displayName;
+  late final TextEditingController contextWindow;
+  late final TextEditingController maxTokens;
   String? error;
   @override
   void initState() {
     super.initState();
     modelId = TextEditingController(text: widget.modelId);
     displayName = TextEditingController(text: widget.displayName);
+    contextWindow = TextEditingController(text: '${widget.contextWindow}');
+    maxTokens = TextEditingController(text: '${widget.maxTokens}');
   }
 
   @override
   void dispose() {
     modelId.dispose();
     displayName.dispose();
+    contextWindow.dispose();
+    maxTokens.dispose();
     super.dispose();
   }
 
@@ -917,6 +970,27 @@ final class _ModelEditDialogState extends State<_ModelEditDialog> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: contextWindow,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: '上下文窗口'),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: TextField(
+                  controller: maxTokens,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: '最大输出 Token'),
+                ),
+              ),
+            ],
+          ),
           if (error != null)
             Text(
               error!,
@@ -936,9 +1010,20 @@ final class _ModelEditDialogState extends State<_ModelEditDialog> {
             setState(() => error = '调用模型 ID 为必填项。');
             return;
           }
+          final contextSize = int.tryParse(contextWindow.text.trim());
+          final outputSize = int.tryParse(maxTokens.text.trim());
+          if (contextSize == null ||
+              contextSize <= 0 ||
+              outputSize == null ||
+              outputSize <= 0) {
+            setState(() => error = '上下文窗口与最大输出 Token 必须为正整数。');
+            return;
+          }
           Navigator.of(context).pop((
             modelId: modelId.text.trim(),
             displayName: displayName.text.trim(),
+            contextWindow: contextSize,
+            maxTokens: outputSize,
           ));
         },
         child: const Text('确定'),
@@ -1025,11 +1110,20 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsControllerProvider).settings;
     final providers = ref.watch(sessionControllerProvider).providers;
+    const slotLabels = {
+      'default': '全局默认模型',
+      'word': '词典查询默认模型',
+      'text': '文本翻译默认模型',
+      'document': '文档翻译默认模型',
+      'quota_fallback': '额度耗尽备用模型',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('场景模型路由', style: Theme.of(context).textTheme.titleLarge),
-        const Text('优先级：请求临时覆盖 → 页面最近使用 → 场景绑定 → 全局默认 → 首个可用模型。'),
+        Text('默认模型设置', style: Theme.of(context).textTheme.titleLarge),
+        const Text(
+          '优先级：当前翻译页临时选择 → 各场景默认模型 → 全局默认模型；未单独绑定时自动使用首个已配置模型；额度耗尽切换备用模型仍需每次确认。',
+        ),
         for (final slot in [
           'default',
           'word',
@@ -1042,7 +1136,7 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
               padding: const EdgeInsets.all(12),
               child: Row(
                 children: [
-                  Expanded(child: Text(slot)),
+                  Expanded(child: Text(slotLabels[slot]!)),
                   Expanded(
                     flex: 2,
                     child: DropdownButton<Route?>(
@@ -1090,7 +1184,7 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
                   .showSnackBar(SnackBar(content: Text(error.message)));
             }
           },
-          child: const Text('保存路由'),
+          child: const Text('保存默认模型'),
         ),
       ],
     );

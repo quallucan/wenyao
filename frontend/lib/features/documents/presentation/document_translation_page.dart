@@ -11,6 +11,7 @@ import 'package:ai_translator/core/widgets/rate_limit_banner.dart';
 import 'package:ai_translator/core/widgets/target_language_picker.dart';
 import 'package:ai_translator/features/documents/application/document_job_controller.dart';
 import 'package:ai_translator/features/documents/application/document_list_controller.dart';
+import 'package:ai_translator/features/documents/domain/document_slot_reducer.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/platform/desktop/desktop_integration.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
@@ -265,6 +266,17 @@ final class _SelectedDocumentBody extends ConsumerWidget {
                           '翻译中…',
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
+                        const Spacer(),
+                        FilledButton.tonalIcon(
+                          key: const Key('document-interrupt-inline'),
+                          onPressed: ref
+                              .read(
+                                documentJobControllerProvider(docId).notifier,
+                              )
+                              .cancel,
+                          icon: const Icon(Icons.stop_circle_outlined),
+                          label: const Text('打断翻译'),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -343,7 +355,7 @@ final class _SelectedDocumentBody extends ConsumerWidget {
               ),
             ),
           ),
-        if (state.slotState.slots.isNotEmpty) ...[
+        if (state.slotState.slots.isNotEmpty || state.active) ...[
           Row(
             children: [
               const Expanded(child: Text('4 预览')),
@@ -359,22 +371,12 @@ final class _SelectedDocumentBody extends ConsumerWidget {
               ),
             ],
           ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 120, maxHeight: 720),
-            child: CustomScrollView(
-              slivers: [
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) => DocumentChunkCard(
-                      docId: docId,
-                      chunkIndex: state.slotState.orderedIndices[index],
-                    ),
-                    childCount: state.slotState.orderedIndices.length,
-                  ),
-                ),
-              ],
+          WholeDocumentOutput(slotState: state.slotState),
+          if (state.slotState.exceptionSlots.isNotEmpty)
+            _DocumentExceptionTray(
+              docId: docId,
+              slots: state.slotState.exceptionSlots,
             ),
-          ),
         ],
         if (state.status == JobState.completed) _ExportBar(docId: docId),
         if (state.exportMessage != null) Text(state.exportMessage!),
@@ -405,8 +407,20 @@ final class _SelectedDocumentBody extends ConsumerWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('确认模型与数据去向'),
-        content: Text(
-          '${route?.modelId ?? '使用场景默认模型'}\n${privacy.label}\n开始后将产生模型调用费用。',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '文档翻译默认使用所选模型的全量上下文窗口以获得最佳全篇学术连贯性。长文档单次请求消耗的 Token 额度较高，请注意模型额度消耗。',
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '当前模型：${route == null ? '使用场景默认模型' : ref.read(sessionControllerProvider.notifier).modelDisplayName(route.providerId, route.modelId)}',
+            ),
+            Text('数据去向：${privacy.label}'),
+            Text('深度思考：${session.thinkingEnabled ? '已开启' : '已关闭'}'),
+          ],
         ),
         actions: [
           TextButton(
@@ -426,7 +440,12 @@ final class _SelectedDocumentBody extends ConsumerWidget {
             documentJobControllerProvider(ref.read(selectedDocumentIdProvider)!)
                 .notifier,
           )
-          .start();
+          .start(
+            request: DocumentStartRequest(
+              fullContext: true,
+              thinkingEnabled: session.thinkingEnabled,
+            ),
+          );
   }
 
   static Widget _error(Object error) => ErrorFeedbackBanner(
@@ -454,6 +473,167 @@ final class _SectionTree extends StatelessWidget {
       ],
     ),
   );
+}
+
+String documentDisplayMarkdown(String source) =>
+    source.replaceFirst(RegExp(r'^【[^【】\r\n]+】\r?\n\r?\n'), '');
+
+final class WholeDocumentOutput extends ConsumerWidget {
+  const WholeDocumentOutput({super.key, required this.slotState});
+  final DocumentSlotState slotState;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final translated = documentDisplayMarkdown(
+      slotState.wholeTranslatedMarkdown,
+    );
+    final source = slotState.wholeSourceMarkdown;
+    final dual = ref.watch(documentDualPaneProvider);
+    return Card(
+      key: const Key('document-unified-output'),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: translated.isEmpty
+            ? const SizedBox(
+                height: 120,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 12),
+                    Flexible(child: Text('正在使用全量上下文翻译文档，首块完成后将整块呈现结果…')),
+                  ],
+                ),
+              )
+            : SizedBox(
+                height: 560,
+                child: dual
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.only(right: 16),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  right: BorderSide(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant,
+                                  ),
+                                ),
+                              ),
+                              child: SingleChildScrollView(
+                                child: AcademicMarkdownRenderer(
+                                  source: source,
+                                  isFinal: true,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              child: AcademicMarkdownRenderer(
+                                key: const Key('document-whole-translation'),
+                                source: translated,
+                                isFinal: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : SingleChildScrollView(
+                        child: AcademicMarkdownRenderer(
+                          key: const Key('document-whole-translation'),
+                          source: translated,
+                          isFinal: true,
+                        ),
+                      ),
+              ),
+      ),
+    );
+  }
+}
+
+final class _DocumentExceptionTray extends ConsumerWidget {
+  const _DocumentExceptionTray({required this.docId, required this.slots});
+  final String docId;
+  final List<DocumentChunkSlot> slots;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Card(
+    child: ExpansionTile(
+      title: Text('异常片段重译（${slots.length}）'),
+      subtitle: const Text('保留原文或翻译失败的片段可在此单独重译'),
+      children: [
+        for (final slot in slots)
+          ListTile(
+            leading: Icon(
+              slot.status == BlockState.failed
+                  ? Icons.error_outline
+                  : Icons.shield_outlined,
+            ),
+            title: Text(
+              '片段 ${slot.chunkIndex + 1} · ${slot.status == BlockState.failed ? '翻译失败' : '已保留原文'}',
+            ),
+            subtitle: Text(
+              slot.errorCode?.name ?? '公式或结构校验未通过',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: TextButton(
+              key: Key('document-retry-${slot.chunkIndex}'),
+              onPressed: () => _retry(context, ref, slot.chunkIndex),
+              child: const Text('单块重译'),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Future<void> _retry(
+    BuildContext context,
+    WidgetRef ref,
+    int chunkIndex,
+  ) async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('单块重译'),
+        content: TextField(
+          controller: controller,
+          maxLines: 4,
+          maxLength: 2000,
+          decoration: const InputDecoration(labelText: '附加偏好（1–2000 码点，可留空）'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('开始重译'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await ref
+          .read(documentJobControllerProvider(docId).notifier)
+          .retryChunk(
+            chunkIndex,
+            extraPrompt: controller.text.isEmpty ? null : controller.text,
+          );
+    }
+    controller.dispose();
+  }
 }
 
 final class DocumentChunkCard extends ConsumerWidget {

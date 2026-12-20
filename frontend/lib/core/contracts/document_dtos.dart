@@ -544,6 +544,8 @@ final class DocumentStartRequest extends JsonDto {
     this.modelOverride,
     this.glossaryIds = const [],
     this.concurrency,
+    this.thinkingEnabled = false,
+    this.fullContext = true,
   });
   final String targetLanguage;
   final String sourceLanguage;
@@ -551,6 +553,8 @@ final class DocumentStartRequest extends JsonDto {
   final Route? modelOverride;
   final List<String> glossaryIds;
   final int? concurrency;
+  final bool thinkingEnabled;
+  final bool fullContext;
   factory DocumentStartRequest.fromJson(Json json) {
     checkKeys(
       json,
@@ -562,6 +566,8 @@ final class DocumentStartRequest extends JsonDto {
         'model_override',
         'glossary_ids',
         'concurrency',
+        'thinking_enabled',
+        'full_context',
       },
     );
     return DocumentStartRequest(
@@ -581,6 +587,12 @@ final class DocumentStartRequest extends JsonDto {
           ? const []
           : stringList(json['glossary_ids']),
       concurrency: nullableInt(json['concurrency']),
+      thinkingEnabled: json['thinking_enabled'] == null
+          ? false
+          : boolValue(json['thinking_enabled']),
+      fullContext: json['full_context'] == null
+          ? true
+          : boolValue(json['full_context']),
     );
   }
   DocumentStartRequest copyWith({
@@ -590,6 +602,8 @@ final class DocumentStartRequest extends JsonDto {
     Object? modelOverride = undefined,
     List<String>? glossaryIds,
     Object? concurrency = undefined,
+    bool? thinkingEnabled,
+    bool? fullContext,
   }) => DocumentStartRequest(
     targetLanguage: targetLanguage ?? this.targetLanguage,
     sourceLanguage: sourceLanguage ?? this.sourceLanguage,
@@ -603,6 +617,8 @@ final class DocumentStartRequest extends JsonDto {
     concurrency: concurrency == undefined
         ? this.concurrency
         : concurrency as int?,
+    thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
+    fullContext: fullContext ?? this.fullContext,
   );
   @override
   Json toJson() => {
@@ -612,29 +628,40 @@ final class DocumentStartRequest extends JsonDto {
     'model_override': modelOverride?.toJson(),
     'glossary_ids': glossaryIds,
     'concurrency': concurrency,
+    'thinking_enabled': thinkingEnabled,
+    'full_context': fullContext,
   };
 }
 
 final class DocumentResumeRequest extends JsonDto {
-  const DocumentResumeRequest({this.modelOverride, this.concurrency});
+  const DocumentResumeRequest({
+    this.modelOverride,
+    this.concurrency,
+    this.thinkingEnabled = false,
+  });
   final Route? modelOverride;
   final int? concurrency;
+  final bool thinkingEnabled;
   factory DocumentResumeRequest.fromJson(Json json) {
     checkKeys(
       json,
       required: const {},
-      optional: {'model_override', 'concurrency'},
+      optional: {'model_override', 'concurrency', 'thinking_enabled'},
     );
     return DocumentResumeRequest(
       modelOverride: json['model_override'] == null
           ? null
           : Route.fromJson(jsonMap(json['model_override'])),
       concurrency: nullableInt(json['concurrency']),
+      thinkingEnabled: json['thinking_enabled'] == null
+          ? false
+          : boolValue(json['thinking_enabled']),
     );
   }
   DocumentResumeRequest copyWith({
     Object? modelOverride = undefined,
     Object? concurrency = undefined,
+    bool? thinkingEnabled,
   }) => DocumentResumeRequest(
     modelOverride: modelOverride == undefined
         ? this.modelOverride
@@ -642,34 +669,45 @@ final class DocumentResumeRequest extends JsonDto {
     concurrency: concurrency == undefined
         ? this.concurrency
         : concurrency as int?,
+    thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
   );
   @override
   Json toJson() => {
     'model_override': modelOverride?.toJson(),
     'concurrency': concurrency,
+    'thinking_enabled': thinkingEnabled,
   };
 }
 
 final class DocumentRetryRequest extends JsonDto {
-  const DocumentRetryRequest({this.modelOverride, this.extraPrompt});
+  const DocumentRetryRequest({
+    this.modelOverride,
+    this.extraPrompt,
+    this.thinkingEnabled = false,
+  });
   final Route? modelOverride;
   final String? extraPrompt;
+  final bool thinkingEnabled;
   factory DocumentRetryRequest.fromJson(Json json) {
     checkKeys(
       json,
       required: const {},
-      optional: {'model_override', 'extra_prompt'},
+      optional: {'model_override', 'extra_prompt', 'thinking_enabled'},
     );
     return DocumentRetryRequest(
       modelOverride: json['model_override'] == null
           ? null
           : Route.fromJson(jsonMap(json['model_override'])),
       extraPrompt: nullableString(json['extra_prompt']),
+      thinkingEnabled: json['thinking_enabled'] == null
+          ? false
+          : boolValue(json['thinking_enabled']),
     );
   }
   DocumentRetryRequest copyWith({
     Object? modelOverride = undefined,
     Object? extraPrompt = undefined,
+    bool? thinkingEnabled,
   }) => DocumentRetryRequest(
     modelOverride: modelOverride == undefined
         ? this.modelOverride
@@ -677,11 +715,13 @@ final class DocumentRetryRequest extends JsonDto {
     extraPrompt: extraPrompt == undefined
         ? this.extraPrompt
         : extraPrompt as String?,
+    thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
   );
   @override
   Json toJson() => {
     'model_override': modelOverride?.toJson(),
     'extra_prompt': extraPrompt,
+    'thinking_enabled': thinkingEnabled,
   };
 }
 

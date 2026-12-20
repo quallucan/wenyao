@@ -22,7 +22,7 @@ final class FakeSidecarProcess implements SidecarProcess {
   final stderrController = StreamController<List<int>>();
   final exit = Completer<int>();
   @override
-  late final IOSink stdin;
+  late IOSink stdin;
   @override
   Stream<List<int>> get stdout => stdoutController.stream;
   @override
@@ -41,6 +41,13 @@ final class FakeSidecarProcess implements SidecarProcess {
       ),
     );
   }
+}
+
+final class StallingSink implements IOSink {
+  @override
+  Future<void> close() => Completer<void>().future;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final class FakeBackend implements SidecarProcessBackend {
@@ -256,7 +263,7 @@ void main() {
     expect(backend.killed, hasLength(1));
   });
 
-  test('shutdown kills process tree after 3 seconds', () {
+  test('shutdown kills process tree after 2.5 seconds', () {
     fakeAsync((async) {
       final backend = FakeBackend()..onStart = (process, _) => process.ready();
       final supervisor = SidecarSupervisor(
@@ -272,10 +279,38 @@ void main() {
       expect(session, isNotNull);
       var finished = false;
       supervisor.shutdown().then((_) => finished = true);
-      async.elapse(const Duration(seconds: 3));
+      async.elapse(const Duration(milliseconds: 2500));
       async.flushMicrotasks();
       expect(finished, isTrue);
       expect(backend.killed, contains(backend.processes.single));
+      expect(supervisor.status, SidecarStatus.stopped);
+    });
+  });
+
+  test('stalled Windows stdin close is bounded to 200ms', () {
+    fakeAsync((async) {
+      final backend = FakeBackend()..onStart = (process, _) => process.ready();
+      final supervisor = SidecarSupervisor(
+        backend: backend,
+        executable: 'backend',
+        autoRestart: false,
+        healthCheck: (_, _) async => healthy(),
+        shutdown: (_, _) async {},
+      );
+      supervisor.start();
+      async.flushMicrotasks();
+      final process = backend.processes.single;
+      process.stdin = StallingSink();
+      process.exit.complete(0);
+      var finished = false;
+      supervisor.shutdown().then((_) => finished = true);
+      async.flushMicrotasks();
+      expect(finished, isFalse);
+      async.elapse(const Duration(milliseconds: 199));
+      expect(finished, isFalse);
+      async.elapse(const Duration(milliseconds: 1));
+      async.flushMicrotasks();
+      expect(finished, isTrue);
       expect(supervisor.status, SidecarStatus.stopped);
     });
   });

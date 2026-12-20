@@ -29,6 +29,18 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
   }
 
   @override
+  void didUpdateWidget(HistoryDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.taskType != widget.taskType) {
+      unawaited(
+        ref
+            .read(historyControllerProvider.notifier)
+            .selectTask(widget.taskType),
+      );
+    }
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     super.dispose();
@@ -52,6 +64,40 @@ final class _HistoryDrawerState extends ConsumerState<HistoryDrawer> {
                 .setFilter(
                   state.filter.copyWith(q: value.isEmpty ? null : value),
                 ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '翻译历史',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              if (state.isLoading)
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              IconButton(
+                key: const Key('history-refresh'),
+                tooltip: '刷新历史',
+                onPressed: state.isLoading
+                    ? null
+                    : () => unawaited(
+                        ref
+                            .read(historyControllerProvider.notifier)
+                            .load(taskType: widget.taskType),
+                      ),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
           ),
         ),
         Wrap(

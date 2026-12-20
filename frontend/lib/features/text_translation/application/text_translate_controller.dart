@@ -6,6 +6,7 @@ import 'package:ai_translator/core/language/language_catalog.dart';
 import 'package:ai_translator/core/language/rule_b_prefix.dart';
 import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/features/dictionary/application/dictionary_controller.dart';
+import 'package:ai_translator/features/history/application/history_controller.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -161,6 +162,7 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
           glossaryIds: state.glossaryIds,
           providerId: route?.providerId,
           modelId: route?.modelId,
+          thinkingEnabled: ref.read(sessionControllerProvider).thinkingEnabled,
         ),
         cancelToken: token,
         requestId: requestId,
@@ -182,6 +184,11 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
               authoritativeText: event.finalText,
               historyId: event.response.historyId,
               retryAfterMs: null,
+            );
+            unawaited(
+              ref
+                  .read(historyControllerProvider.notifier)
+                  .refreshIfMatching(TaskType.text),
             );
           case ErrorSseEvent():
             state = state.copyWith(
