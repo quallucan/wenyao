@@ -31,10 +31,11 @@ DocumentPageView _page(
   String? markdown,
   bool fromPrevious = false,
   bool toNext = false,
+  List<FigureCaptionView>? figures,
 }) => DocumentPageView(
   page: page,
   translatedMarkdown: markdown ?? '第 $page 页的正文译文。',
-  figures: [_figure(page)],
+  figures: figures ?? [_figure(page)],
   crossPageFromPrev: fromPrevious,
   crossPageToNext: toNext,
 );
@@ -130,7 +131,7 @@ void main() {
       findsNothing,
     );
     expect(_pageRenderer(tester).source, '第 1 页的正文译文。');
-    expect(find.text('本页图注 / 表注'), findsOneWidget);
+    expect(find.text('本页图注（1）'), findsOneWidget);
     expect(find.text('Fig. 1'), findsOneWidget);
     verify(() => api.fetchDocumentPageImage(_docId, 1, dpi: 160)).called(1);
     verify(() => api.fetchDocumentPageImage(_docId, 2, dpi: 160))
@@ -144,7 +145,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('pdf-next-page')));
       await tester.pumpAndSettle();
-      expect(find.text('第 2 页译文'), findsOneWidget);
+      expect(find.text('第 2 页正文译文'), findsOneWidget);
       expect(
         tester
             .widget<Image>(find.byKey(const Key('pdf-original-page-image')))
@@ -165,7 +166,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('pdf-previous-page')));
       await tester.pumpAndSettle();
-      expect(find.text('第 1 页译文'), findsOneWidget);
+      expect(find.text('第 1 页正文译文'), findsOneWidget);
       expect(_pageRenderer(tester).source, '第 1 页的正文译文。');
       expect(find.text('Fig. 1'), findsOneWidget);
       verify(() => api.fetchDocumentPageImage(_docId, 2, dpi: 160)).called(1);
@@ -180,7 +181,7 @@ void main() {
     await tester.tap(find.text('第 3 / 3 页').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('第 3 页译文'), findsOneWidget);
+    expect(find.text('第 3 页正文译文'), findsOneWidget);
     expect(_pageRenderer(tester).source, '第 3 页的正文译文。');
     expect(find.text('Fig. 3'), findsOneWidget);
     expect(
@@ -188,6 +189,75 @@ void main() {
           .widget<Image>(find.byKey(const Key('pdf-original-page-image')))
           .semanticLabel,
       '原 PDF 第 3 页',
+    );
+  });
+
+  testWidgets('caption card and body pane use an independent 1 to 2 split', (
+    tester,
+  ) async {
+    await _pumpViewer(tester, _detail([_page(1)]));
+
+    final captions = find.byKey(const Key('pdf-page-captions-card'));
+    final body = find.byKey(const Key('pdf-page-body-pane'));
+    expect(captions, findsOneWidget);
+    expect(body, findsOneWidget);
+    expect(find.byKey(const Key('pdf-page-captions-scroll')), findsOneWidget);
+    final captionExpanded = tester
+        .widgetList<Expanded>(
+          find.ancestor(of: captions, matching: find.byType(Expanded)),
+        )
+        .last;
+    final bodyExpanded = tester
+        .widgetList<Expanded>(
+          find.ancestor(of: body, matching: find.byType(Expanded)),
+        )
+        .first;
+    expect(captionExpanded.flex, 1);
+    expect(bodyExpanded.flex, 2);
+    expect(
+      tester.getTopLeft(body).dy,
+      greaterThan(tester.getTopLeft(captions).dy),
+    );
+  });
+
+  testWidgets('page without figures gives body prose the full pane', (
+    tester,
+  ) async {
+    await _pumpViewer(
+      tester,
+      _detail([_page(1, figures: const <FigureCaptionView>[])]),
+    );
+
+    expect(find.byKey(const Key('pdf-page-captions-card')), findsNothing);
+    expect(find.byKey(const Key('pdf-page-body-pane')), findsOneWidget);
+    expect(_pageRenderer(tester).source, '第 1 页的正文译文。');
+  });
+
+  testWidgets('untranslated caption falls back to its source preview', (
+    tester,
+  ) async {
+    final figure = FigureCaptionView(
+      label: 'Table 1',
+      page: 1,
+      chunkIndex: 0,
+      sourceMarkdown: 'Source table caption',
+      status: BlockState.running,
+    );
+    await _pumpViewer(
+      tester,
+      _detail([
+        _page(1, figures: [figure]),
+      ]),
+    );
+
+    expect(find.text('翻译中'), findsOneWidget);
+    expect(
+      tester
+          .widget<AcademicMarkdownRenderer>(
+            find.byKey(const Key('pdf-figure-caption-Table 1')),
+          )
+          .source,
+      'Source table caption',
     );
   });
 

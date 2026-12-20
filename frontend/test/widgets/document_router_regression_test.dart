@@ -5,6 +5,7 @@ import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
 import 'package:ai_translator/core/theme/app_theme.dart';
 import 'package:ai_translator/features/documents/application/document_job_controller.dart';
+import 'package:ai_translator/features/documents/presentation/document_task_drawer.dart';
 import 'package:ai_translator/features/documents/presentation/document_translation_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -158,7 +159,12 @@ void main() {
       expect(find.textContaining('文档翻译默认使用所选模型的全量上下文窗口'), findsOneWidget);
       expect(find.text('当前模型：gpt-test'), findsOneWidget);
       expect(find.text('深度思考：已开启'), findsOneWidget);
-      await tester.tap(find.text('确认开始'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('开始翻译'),
+        ),
+      );
       await tester.pump();
       await tester.pump();
 
@@ -174,8 +180,8 @@ void main() {
         find.byKey(const Key('document-interrupt-inline')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('document-unified-output')), findsOneWidget);
-      expect(find.textContaining('首块完成后将整块呈现结果'), findsOneWidget);
+      expect(find.byKey(const Key('document-unified-output')), findsNothing);
+      expect(find.byKey(const Key('document-open-preview')), findsOneWidget);
       expect(startRequest?.fullContext, isTrue);
       expect(startRequest?.thinkingEnabled, isTrue);
       expect(startRequest?.modelOverride?.providerId, 'p1');
@@ -192,6 +198,75 @@ void main() {
       );
       expect(find.byType(DocumentTranslationPage), findsOneWidget);
       expect(find.text('翻译中…'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'completion enters full preview and back or reopen keeps context',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = MockApiClient();
+      when(
+        () =>
+            api.documentDetail(_docId, cancelToken: any(named: 'cancelToken')),
+      ).thenAnswer((_) async => _detail(JobState.completed));
+      final container = ProviderContainer(
+        overrides: testOverrides(
+          readySession(client: api, catalog: testCatalog),
+        ),
+      );
+      addTearDown(container.dispose);
+      container.read(selectedDocumentIdProvider.notifier).state = _docId;
+      container
+          .read(documentJobControllerProvider(_docId).notifier)
+          .setOverview(_detail(JobState.running));
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (context, ref, _) => MaterialApp.router(
+              theme: AppTheme.light(),
+              routerConfig: ref.watch(appRouterProvider),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('文档').first);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(DocumentTaskDrawer), findsOneWidget);
+      expect(find.byKey(const Key('preview-back-button')), findsNothing);
+
+      await container
+          .read(documentJobControllerProvider(_docId).notifier)
+          .loadDetail();
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        container.read(documentJobControllerProvider(_docId)).status,
+        JobState.completed,
+      );
+      expect(find.byKey(const Key('preview-back-button')), findsOneWidget);
+      expect(find.byType(DocumentTaskDrawer), findsNothing);
+      expect(find.byKey(const Key('document-unified-output')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('preview-back-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('document-open-preview')), findsOneWidget);
+      expect(find.byType(DocumentTaskDrawer), findsOneWidget);
+      expect(find.byKey(const Key('preview-back-button')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('document-open-preview')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('preview-back-button')), findsOneWidget);
+      expect(find.byType(DocumentTaskDrawer), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

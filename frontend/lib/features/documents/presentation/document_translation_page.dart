@@ -14,6 +14,7 @@ import 'package:ai_translator/core/widgets/target_language_picker.dart';
 import 'package:ai_translator/features/documents/application/document_job_controller.dart';
 import 'package:ai_translator/features/documents/application/document_list_controller.dart';
 import 'package:ai_translator/features/documents/domain/document_slot_reducer.dart';
+import 'package:ai_translator/features/documents/presentation/document_preview_state.dart';
 import 'package:ai_translator/features/documents/presentation/pdf_synced_viewer.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/platform/desktop/desktop_integration.dart';
@@ -22,6 +23,9 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+export 'package:ai_translator/features/documents/presentation/document_preview_state.dart'
+    show documentFullPreviewProvider;
 
 final documentDualPaneProvider = StateProvider<bool>((ref) => false);
 final documentPdfCompareProvider = StateProvider<bool>((ref) => true);
@@ -167,7 +171,17 @@ final class _DocumentTranslationPageState
             parserRoute: parserRoute,
           );
       ref.read(selectedDocumentIdProvider.notifier).state = overview.docId;
-      if (mounted) setState(() => _importError = null);
+      if (mounted) {
+        setState(() {
+          _importError = null;
+          _importing = false;
+        });
+        await _SelectedDocumentBody._confirmStart(
+          context,
+          ref,
+          docId: overview.docId,
+        );
+      }
     } catch (error) {
       if (mounted) setState(() => _importError = error);
     } finally {
@@ -211,7 +225,7 @@ final class _DocumentTranslationPageState
       }
     }
     final description = switch (_pdfParser) {
-      PdfParserMode.local_text => '默认，快速免费',
+      PdfParserMode.local_text => '本地免费，但仅用于简单排版',
       PdfParserMode.vlm => '复杂公式与双栏论文推荐',
       PdfParserMode.ocr => '扫描件与高难排版推荐',
     };
@@ -341,6 +355,15 @@ final class _DocumentTranslationPageState
   @override
   Widget build(BuildContext context) {
     final selected = ref.watch(selectedDocumentIdProvider);
+    final fullPreview = ref.watch(documentFullPreviewProvider);
+    ref.listen(selectedDocumentIdProvider, (previous, next) {
+      if (previous != next) {
+        ref.read(documentFullPreviewProvider.notifier).state = false;
+      }
+    });
+    if (fullPreview && selected != null) {
+      return _SelectedDocumentBody(docId: selected);
+    }
     final session = ref.watch(sessionControllerProvider);
     final formats =
         session.info?.formats.map((f) => f.name).join(' / ') ??
@@ -459,51 +482,67 @@ final class _SelectedDocumentBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(documentJobControllerProvider(docId));
+    ref.listen(documentJobControllerProvider(docId), (previous, next) {
+      if (previous?.status != JobState.completed &&
+          next.status == JobState.completed) {
+        ref.read(documentFullPreviewProvider.notifier).state = true;
+      }
+    });
+    if (ref.watch(documentFullPreviewProvider)) {
+      return _FullDocumentPreview(docId: docId, state: state);
+    }
     final overview = state.overview;
+    final canPreview =
+        overview != null &&
+        (state.status == JobState.completed ||
+            state.slotState.wholeTranslatedMarkdown.trim().isNotEmpty ||
+            overview.hasSourcePdf);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (state.error != null) _SelectedDocumentBody._error(state.error!),
-        if (overview != null)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '2 预检：${overview.fileName} · ${overview.totalChunks} 块 · ${overview.sections.length} 章节',
-                    style: Theme.of(context).textTheme.titleMedium,
+        if (overview != null) ...[
+          _PreflightCard(overview: overview, state: state),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  key: const Key('document-open-preview'),
+                  onPressed: canPreview
+                      ? () =>
+                            ref
+                                    .read(documentFullPreviewProvider.notifier)
+                                    .state =
+                                true
+                      : null,
+                  icon: const Icon(Icons.preview_outlined),
+                  label: const Text('打开翻译预览'),
+                ),
+                FilledButton.tonalIcon(
+                  key: const Key('document-start'),
+                  onPressed: state.active
+                      ? null
+                      : state.status == JobState.paused ||
+                            state.status == JobState.failed
+                      ? ref
+                            .read(documentJobControllerProvider(docId).notifier)
+                            .resume
+                      : () => _confirmStart(context, ref),
+                  icon: const Icon(Icons.play_arrow),
+                  label: Text(
+                    state.status == JobState.paused ||
+                            state.status == JobState.failed
+                        ? '恢复翻译'
+                        : '开始翻译',
                   ),
-                  Text(
-                    '行内公式 ${overview.protection.mathInline} · 块公式 ${overview.protection.mathBlock} · '
-                    '代码 ${overview.protection.code} · 其他 ${overview.protection.other}',
-                  ),
-                  ExpansionTile(
-                    title: Text('章节结构（${overview.sections.length}）'),
-                    initiallyExpanded: overview.sections.length <= 6,
-                    tilePadding: EdgeInsets.zero,
-                    children: [
-                      for (final section in overview.sections)
-                        _SectionTree(section: section),
-                    ],
-                  ),
-                  for (final warning in overview.warnings)
-                    ErrorFeedbackBanner(
-                      feedback: ErrorFeedbackMapper.fromWarning(warning.code),
-                    ),
-                  FilledButton.icon(
-                    key: const Key('document-start'),
-                    onPressed: state.active
-                        ? null
-                        : () => _confirmStart(context, ref),
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('开始翻译'),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
+        ],
         if (state.detail != null || state.active)
           Card(
             child: Padding(
@@ -617,63 +656,6 @@ final class _SelectedDocumentBody extends ConsumerWidget {
               ),
             ),
           ),
-        if (state.slotState.slots.isNotEmpty ||
-            state.active ||
-            (state.detail?.hasSourcePdf == true &&
-                (state.detail?.pageCount ?? 0) > 0)) ...[
-          Row(
-            children: [
-              const Expanded(child: Text('4 预览')),
-              if (state.detail?.detectedLanguageLabel != null)
-                Chip(label: Text('【${state.detail!.detectedLanguageLabel}】')),
-              if (state.detail?.hasSourcePdf == true &&
-                  (state.detail?.pageCount ?? 0) > 0)
-                SegmentedButton<bool>(
-                  key: const Key('document-preview-mode'),
-                  segments: const [
-                    ButtonSegment(
-                      value: true,
-                      icon: Icon(Icons.picture_as_pdf_outlined),
-                      label: Text('原 PDF 对照'),
-                    ),
-                    ButtonSegment(
-                      value: false,
-                      icon: Icon(Icons.article_outlined),
-                      label: Text('整篇译文'),
-                    ),
-                  ],
-                  selected: {ref.watch(documentPdfCompareProvider)},
-                  onSelectionChanged: (selection) =>
-                      ref.read(documentPdfCompareProvider.notifier).state =
-                          selection.single,
-                )
-              else
-                TextButton(
-                  onPressed: () =>
-                      ref.read(documentDualPaneProvider.notifier).state = !ref
-                          .read(documentDualPaneProvider),
-                  child: Text(
-                    ref.watch(documentDualPaneProvider) ? '单栏译文' : '原文-译文对照',
-                  ),
-                ),
-            ],
-          ),
-          if (state.detail?.hasSourcePdf == true &&
-              (state.detail?.pageCount ?? 0) > 0 &&
-              ref.watch(documentPdfCompareProvider))
-            PdfSyncedViewer(
-              docId: docId,
-              detail: state.detail!,
-              isRunning: state.active,
-            )
-          else
-            WholeDocumentOutput(slotState: state.slotState),
-          if (state.slotState.exceptionSlots.isNotEmpty)
-            _DocumentExceptionTray(
-              docId: docId,
-              slots: state.slotState.exceptionSlots,
-            ),
-        ],
         if (state.status == JobState.completed) _ExportBar(docId: docId),
         if (state.exportMessage != null) Text(state.exportMessage!),
         _PrivacyCleanupBar(docId: docId),
@@ -681,7 +663,11 @@ final class _SelectedDocumentBody extends ConsumerWidget {
     );
   }
 
-  static Future<void> _confirmStart(BuildContext context, WidgetRef ref) async {
+  static Future<void> _confirmStart(
+    BuildContext context,
+    WidgetRef ref, {
+    String? docId,
+  }) async {
     final session = ref.read(sessionControllerProvider);
     final route = ref
         .read(sessionControllerProvider.notifier)
@@ -702,7 +688,7 @@ final class _SelectedDocumentBody extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('确认模型与数据去向'),
+        title: const Text('是否立即开始翻译？'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -721,27 +707,26 @@ final class _SelectedDocumentBody extends ConsumerWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
+            child: const Text('暂不翻译'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确认开始'),
+            child: const Text('开始翻译'),
           ),
         ],
       ),
     );
-    if (confirmed == true)
+    final selectedDocId = docId ?? ref.read(selectedDocumentIdProvider);
+    if (confirmed == true && selectedDocId != null) {
       await ref
-          .read(
-            documentJobControllerProvider(ref.read(selectedDocumentIdProvider)!)
-                .notifier,
-          )
+          .read(documentJobControllerProvider(selectedDocId).notifier)
           .start(
             request: DocumentStartRequest(
               fullContext: true,
               thinkingEnabled: session.thinkingEnabled,
             ),
           );
+    }
   }
 
   static Widget _error(Object error) => ErrorFeedbackBanner(
@@ -752,6 +737,270 @@ final class _SelectedDocumentBody extends ConsumerWidget {
             tier: FeedbackTier.banner,
             action: '读取详情后重试',
           ),
+  );
+}
+
+final class _PreflightCard extends StatefulWidget {
+  const _PreflightCard({required this.overview, required this.state});
+
+  final DocumentOverview overview;
+  final DocumentJobState state;
+
+  @override
+  State<_PreflightCard> createState() => _PreflightCardState();
+}
+
+final class _PreflightCardState extends State<_PreflightCard> {
+  bool _preflightExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final overview = widget.overview;
+    final formulas =
+        overview.protection.mathInline + overview.protection.mathBlock;
+    final figures =
+        widget.state.detail?.pages.fold<int>(
+          0,
+          (total, page) => total + page.figures.length,
+        ) ??
+        0;
+    return Card(
+      key: const Key('document-preflight-card'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.check_circle_outline, color: Colors.green),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '提取校验完成 · ${overview.fileName} · ${overview.pageCount ?? '-'}页 / ${overview.totalChunks}块 · 公式 $formulas · 独立图注 $figures',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('document-preflight-toggle'),
+                  onPressed: () =>
+                      setState(() => _preflightExpanded = !_preflightExpanded),
+                  icon: Icon(
+                    _preflightExpanded ? Icons.expand_less : Icons.expand_more,
+                  ),
+                  label: Text(_preflightExpanded ? '收起详情' : '展开详情'),
+                ),
+              ],
+            ),
+            AnimatedCrossFade(
+              firstChild: const SizedBox(width: double.infinity),
+              secondChild: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Divider(),
+                  Text(
+                    '2 预检 / 提取校验 · ${overview.sections.length} 章节',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(
+                    '行内公式 ${overview.protection.mathInline} · 块公式 ${overview.protection.mathBlock} · '
+                    '代码 ${overview.protection.code} · 其他 ${overview.protection.other}',
+                  ),
+                  ExpansionTile(
+                    title: Text('章节结构（${overview.sections.length}）'),
+                    initiallyExpanded: overview.sections.length <= 6,
+                    tilePadding: EdgeInsets.zero,
+                    children: [
+                      for (final section in overview.sections)
+                        _SectionTree(section: section),
+                    ],
+                  ),
+                  for (final warning in overview.warnings)
+                    ErrorFeedbackBanner(
+                      feedback: ErrorFeedbackMapper.fromWarning(warning.code),
+                    ),
+                ],
+              ),
+              crossFadeState: _preflightExpanded
+                  ? CrossFadeState.showSecond
+                  : CrossFadeState.showFirst,
+              duration: const Duration(milliseconds: 180),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class _FullDocumentPreview extends ConsumerWidget {
+  const _FullDocumentPreview({required this.docId, required this.state});
+
+  final String docId;
+  final DocumentJobState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final detail = state.detail;
+    final pdfAvailable =
+        detail?.hasSourcePdf == true && (detail?.pageCount ?? 0) > 0;
+    final compare = ref.watch(documentPdfCompareProvider);
+    final dual = ref.watch(documentDualPaneProvider);
+    final overview = state.overview;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Theme.of(context).colorScheme.surface,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                TextButton.icon(
+                  key: const Key('preview-back-button'),
+                  onPressed: () =>
+                      ref.read(documentFullPreviewProvider.notifier).state =
+                          false,
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('返回'),
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Text(
+                    overview?.fileName ?? docId,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                if (overview?.detectedLanguageLabel != null)
+                  Chip(label: Text('【${overview!.detectedLanguageLabel}】')),
+                Chip(
+                  label: Text(
+                    state.status == JobState.completed
+                        ? '翻译完成'
+                        : state.active
+                        ? '翻译中'
+                        : state.status.name,
+                  ),
+                ),
+                if (state.active) ...[
+                  TextButton(
+                    onPressed: ref
+                        .read(documentJobControllerProvider(docId).notifier)
+                        .pause,
+                    child: const Text('暂停'),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const Key('preview-interrupt'),
+                    onPressed: ref
+                        .read(documentJobControllerProvider(docId).notifier)
+                        .cancel,
+                    icon: const Icon(Icons.stop_circle_outlined),
+                    label: const Text('打断翻译'),
+                  ),
+                ],
+                if (pdfAvailable)
+                  SegmentedButton<bool>(
+                    key: const Key('document-preview-mode'),
+                    segments: const [
+                      ButtonSegment(
+                        value: true,
+                        icon: Icon(Icons.picture_as_pdf_outlined),
+                        label: Text('原 PDF 对照'),
+                      ),
+                      ButtonSegment(
+                        value: false,
+                        icon: Icon(Icons.article_outlined),
+                        label: Text('整篇译文'),
+                      ),
+                    ],
+                    selected: {compare},
+                    onSelectionChanged: (selection) =>
+                        ref.read(documentPdfCompareProvider.notifier).state =
+                            selection.single,
+                  )
+                else
+                  SegmentedButton<bool>(
+                    key: const Key('document-non-pdf-preview-mode'),
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('单栏译文')),
+                      ButtonSegment(value: true, label: Text('原文对照')),
+                    ],
+                    selected: {dual},
+                    onSelectionChanged: (selection) =>
+                        ref.read(documentDualPaneProvider.notifier).state =
+                            selection.single,
+                  ),
+                if (state.status == JobState.completed)
+                  _ExportBar(docId: docId),
+                if (state.slotState.exceptionSlots.isNotEmpty)
+                  CompactExceptionButton(docId: docId, state: state),
+              ],
+            ),
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: pdfAvailable && compare
+                ? PdfSyncedViewer(
+                    docId: docId,
+                    detail: detail!,
+                    isRunning: state.active,
+                    fillViewport: true,
+                  )
+                : WholeDocumentOutput(
+                    slotState: state.slotState,
+                    fillViewport: true,
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+final class CompactExceptionButton extends StatelessWidget {
+  const CompactExceptionButton({
+    super.key,
+    required this.docId,
+    required this.state,
+  });
+
+  final String docId;
+  final DocumentJobState state;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    key: const Key('preview-exception-retry'),
+    onPressed: () => showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        content: SizedBox(
+          width: 520,
+          height: 420,
+          child: SingleChildScrollView(
+            child: _DocumentExceptionTray(
+              docId: docId,
+              slots: state.slotState.exceptionSlots,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    ),
+    icon: const Icon(Icons.healing_outlined),
+    label: Text('异常片段重译（${state.slotState.exceptionSlots.length}）'),
   );
 }
 
@@ -775,8 +1024,13 @@ String documentDisplayMarkdown(String source) =>
     source.replaceFirst(RegExp(r'^【[^【】\r\n]+】\r?\n\r?\n'), '');
 
 final class WholeDocumentOutput extends ConsumerWidget {
-  const WholeDocumentOutput({super.key, required this.slotState});
+  const WholeDocumentOutput({
+    super.key,
+    required this.slotState,
+    this.fillViewport = false,
+  });
   final DocumentSlotState slotState;
+  final bool fillViewport;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -785,6 +1039,47 @@ final class WholeDocumentOutput extends ConsumerWidget {
     );
     final source = slotState.wholeSourceMarkdown;
     final dual = ref.watch(documentDualPaneProvider);
+    final output = dual
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.only(right: 16),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      right: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
+                  ),
+                  child: SingleChildScrollView(
+                    child: AcademicMarkdownRenderer(
+                      source: source,
+                      isFinal: true,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: AcademicMarkdownRenderer(
+                    key: const Key('document-whole-translation'),
+                    source: translated,
+                    isFinal: true,
+                  ),
+                ),
+              ),
+            ],
+          )
+        : SingleChildScrollView(
+            child: AcademicMarkdownRenderer(
+              key: const Key('document-whole-translation'),
+              source: translated,
+              isFinal: true,
+            ),
+          );
     return Card(
       key: const Key('document-unified-output'),
       child: Padding(
@@ -805,52 +1100,9 @@ final class WholeDocumentOutput extends ConsumerWidget {
                   ],
                 ),
               )
-            : SizedBox(
-                height: 560,
-                child: dual
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.only(right: 16),
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  right: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .outlineVariant,
-                                  ),
-                                ),
-                              ),
-                              child: SingleChildScrollView(
-                                child: AcademicMarkdownRenderer(
-                                  source: source,
-                                  isFinal: true,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: SingleChildScrollView(
-                              child: AcademicMarkdownRenderer(
-                                key: const Key('document-whole-translation'),
-                                source: translated,
-                                isFinal: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : SingleChildScrollView(
-                        child: AcademicMarkdownRenderer(
-                          key: const Key('document-whole-translation'),
-                          source: translated,
-                          isFinal: true,
-                        ),
-                      ),
-              ),
+            : fillViewport
+            ? Column(children: [Expanded(child: output)])
+            : SizedBox(height: 560, child: output),
       ),
     );
   }
@@ -864,6 +1116,7 @@ final class _DocumentExceptionTray extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => Card(
     child: ExpansionTile(
+      initiallyExpanded: true,
       title: Text('异常片段重译（${slots.length}）'),
       subtitle: const Text('保留原文或翻译失败的片段可在此单独重译'),
       children: [
