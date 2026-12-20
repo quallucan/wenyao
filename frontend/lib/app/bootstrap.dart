@@ -44,12 +44,13 @@ final class _StartupView extends StatelessWidget {
     body: Center(
       child: Semantics(
         liveRegion: true,
+        label: 'AI Translator 正在启动',
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            Image.asset('assets/icons/app_icon.png', width: 72, height: 72),
+            SizedBox(height: 20),
             CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('正在连接 AI Translator 后端…'),
           ],
         ),
       ),
@@ -105,7 +106,7 @@ final class _RecoveryView extends ConsumerWidget {
                 TextButton(
                   onPressed: () => showDialog<void>(
                     context: context,
-                    builder: (_) => const _RecoveryModeDialog(),
+                    builder: (dialogContext) => const _RecoveryModeDialog(),
                   ),
                   child: const Text('切换模式 / 前往设置'),
                 ),

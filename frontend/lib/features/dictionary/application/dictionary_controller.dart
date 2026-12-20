@@ -105,9 +105,10 @@ final class DictionaryController extends Notifier<DictionaryState> {
       state = state.copyWith(error: StateError('后端尚未连接'));
       return;
     }
-    final route =
-        state.route ??
-        ref.read(sessionControllerProvider.notifier).routeFor(TaskType.word);
+    final routes = ref.read(sessionControllerProvider.notifier);
+    final route = routes.routeExists(state.route)
+        ? state.route
+        : routes.routeFor(TaskType.word);
     _parser.reset();
     final requestId = client.context.newRequestId();
     state = state.copyWith(

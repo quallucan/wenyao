@@ -323,16 +323,16 @@ final class _RuntimePrivacyPanelState
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('删除全部历史'),
         content: const Text('此操作使用 confirm_all=true，收藏以外的筛选不会保护本次明确批删。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('确认全部删除'),
           ),
         ],
@@ -391,7 +391,7 @@ final class ConfigTransferPanel extends ConsumerWidget {
     if (!context.mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('预览配置导入影响'),
         content: Text(
           'schema_version=${bundle.schemaVersion}\n合并 ${bundle.providers.length} 个 Provider，替换全部 Settings。\n'
@@ -399,11 +399,11 @@ final class ConfigTransferPanel extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('确认导入'),
           ),
         ],

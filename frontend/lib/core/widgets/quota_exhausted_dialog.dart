@@ -27,7 +27,7 @@ final class QuotaExhaustedDialog extends StatelessWidget {
     Set<String> attemptedRoutes = const {},
   }) => showDialog<Route>(
     context: context,
-    builder: (_) => QuotaExhaustedDialog(
+    builder: (dialogContext) => QuotaExhaustedDialog(
       error: error,
       currentRoute: currentRoute,
       fallbackRoute: fallbackRoute,

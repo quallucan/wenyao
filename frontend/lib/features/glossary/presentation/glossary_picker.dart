@@ -25,7 +25,7 @@ final class GlossaryPickerButton extends ConsumerWidget {
       if (!context.mounted) return;
       final selected = await showDialog<List<String>>(
         context: context,
-        builder: (_) =>
+        builder: (dialogContext) =>
             _GlossaryDialog(glossaries: glossaries, selected: selectedIds),
       );
       if (selected != null) onChanged(selected);
@@ -71,11 +71,11 @@ final class _GlossaryDialogState extends State<_GlossaryDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => Navigator.of(context).pop(),
         child: const Text('取消'),
       ),
       FilledButton(
-        onPressed: () => Navigator.pop(context, _selected),
+        onPressed: () => Navigator.of(context).pop(_selected),
         child: const Text('确定'),
       ),
     ],

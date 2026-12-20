@@ -218,6 +218,67 @@ void main() {
   });
 
   test(
+    'word and text submissions use automatic fallback for stale routes',
+    () async {
+      final provider = ProviderDto(
+        name: 'Lab',
+        adapterType: AdapterType.openai_compatible,
+        baseUrl: 'https://lab.example',
+        models: const [
+          ModelProfile(modelId: 'auto-model', contextWindow: 8192),
+        ],
+        providerId: 'p1',
+        hasApiKey: false,
+        headerNames: const [],
+        createdAt: DateTime.utc(2026),
+      );
+      WordRequest? wordRequest;
+      TextRequest? textRequest;
+      when(
+        () => api.streamWord(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          requestId: any(named: 'requestId'),
+        ),
+      ).thenAnswer((invocation) {
+        wordRequest = invocation.positionalArguments.single as WordRequest;
+        return Stream.fromIterable([
+          meta(TaskType.word),
+          done('【英语】spin\\n/spɪn/\\n\\n**释义**：\\n1. （名词） 自旋'),
+        ]);
+      });
+      when(
+        () => api.streamText(
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+          requestId: any(named: 'requestId'),
+        ),
+      ).thenAnswer((invocation) {
+        textRequest = invocation.positionalArguments.single as TextRequest;
+        return Stream.fromIterable([
+          meta(TaskType.text),
+          done('【英语】 translated'),
+        ]);
+      });
+      final container = testContainer(
+        readySession(client: api, providers: [provider]),
+      );
+      final dictionary = container.read(dictionaryControllerProvider.notifier)
+        ..updateQuery('spin')
+        ..setRoute(const Route(providerId: 'deleted', modelId: 'old'));
+      await dictionary.submit();
+      final text = container.read(textTranslateControllerProvider.notifier)
+        ..updateQuery('测试')
+        ..setRoute(const Route(providerId: 'deleted', modelId: 'old'));
+      await text.submit();
+      expect(wordRequest?.providerId, 'p1');
+      expect(wordRequest?.modelId, 'auto-model');
+      expect(textRequest?.providerId, 'p1');
+      expect(textRequest?.modelId, 'auto-model');
+    },
+  );
+
+  test(
     'Text Rule B copy body strips only valid prefix and one ASCII space',
     () async {
       const result = '【英语】  translated\n\n注：保留';

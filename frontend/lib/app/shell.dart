@@ -95,16 +95,16 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
     final close = active
         ? await showDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
+            builder: (dialogContext) => AlertDialog(
               title: const Text('关闭 AI Translator？'),
               content: const Text('即时翻译将取消，文档将保存断点并暂停。'),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context, false),
+                  onPressed: () => Navigator.of(dialogContext).pop(false),
                   child: const Text('继续使用'),
                 ),
                 FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
                   child: const Text('关闭应用'),
                 ),
               ],
@@ -219,9 +219,8 @@ final class TopStatusBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionControllerProvider);
-    final route = task == null
-        ? null
-        : ref.read(sessionControllerProvider.notifier).routeFor(task!);
+    final sessionController = ref.read(sessionControllerProvider.notifier);
+    final route = task == null ? null : sessionController.routeFor(task!);
     ProviderDto? provider;
     for (final item in session.providers) {
       if (item.providerId == route?.providerId) provider = item;
@@ -265,14 +264,16 @@ final class TopStatusBar extends ConsumerWidget {
                           providerId: item.providerId,
                           modelId: model.modelId,
                         ),
-                        child: Text('${item.name} · ${model.modelId}'),
+                        child: Text(
+                          '${item.name} · ${sessionController.modelDisplayName(item.providerId, model.modelId)}',
+                        ),
                       ),
                 ],
                 child: Chip(
                   label: Text(
                     route == null
                         ? '场景模型：未配置'
-                        : '${provider?.name ?? 'Provider'} · ${route.modelId}',
+                        : '${provider?.name ?? 'Provider'} · ${sessionController.modelDisplayName(route.providerId, route.modelId)}',
                   ),
                 ),
               ),
@@ -283,7 +284,7 @@ final class TopStatusBar extends ConsumerWidget {
                 tooltip: '健康诊断：$healthLabel',
                 onPressed: () => showDialog<void>(
                   context: context,
-                  builder: (_) => AlertDialog(
+                  builder: (dialogContext) => AlertDialog(
                     title: Text('后端诊断 · $healthLabel'),
                     content: SelectableText(
                       'API ${session.health?.apiVersion ?? '-'}\n'

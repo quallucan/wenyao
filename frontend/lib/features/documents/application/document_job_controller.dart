@@ -35,7 +35,8 @@ final class DocumentJobState {
   bool get active =>
       status == JobState.running ||
       status == JobState.waiting ||
-      status == JobState.pausing;
+      status == JobState.pausing ||
+      connection == DocumentConnection.connecting;
   DocumentJobState copyWith({
     DocumentOverview? overview,
     DocumentDetail? detail,
@@ -94,21 +95,59 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
   }) async {
     final client = ref.read(sessionControllerProvider).client;
     if (client == null || state.active) return;
+    final route =
+        request.modelOverride ??
+        ref
+            .read(sessionControllerProvider.notifier)
+            .routeFor(TaskType.document);
     final language = ref.read(documentLanguageProvider);
-    final control = await client.startDocument(
-      _docId,
-      request.copyWith(
-        targetLanguage: language.target.value,
-        sourceLanguage: language.source.value,
-      ),
+    final token = CancelToken();
+    _cancelToken = token;
+    state = state.copyWith(
+      status: JobState.running,
+      connection: DocumentConnection.connecting,
+      error: null,
     );
-    await _alignAfterControl(control.runId);
-    await _subscribe(control.runId);
+    try {
+      final control = await client.startDocument(
+        _docId,
+        request.copyWith(
+          targetLanguage: language.target.value,
+          sourceLanguage: language.source.value,
+          modelOverride: route,
+        ),
+        cancelToken: token,
+      );
+      if (token.isCancelled || state.status == JobState.cancelled) return;
+      await _alignAfterControl(control.runId, cancelToken: token);
+      if (token.isCancelled || state.status == JobState.cancelled) return;
+      await _subscribe(control.runId, cancelToken: token);
+    } catch (error) {
+      if (token.isCancelled || state.status == JobState.cancelled) {
+        state = state.copyWith(
+          status: JobState.cancelled,
+          connection: DocumentConnection.idle,
+        );
+      } else {
+        state = state.copyWith(
+          status: JobState.failed,
+          connection: DocumentConnection.idle,
+          error: error,
+        );
+      }
+      if (identical(_cancelToken, token)) _cancelToken = null;
+    }
   }
 
-  Future<void> _alignAfterControl(String runId) async {
+  Future<void> _alignAfterControl(
+    String runId, {
+    CancelToken? cancelToken,
+  }) async {
     final client = ref.read(sessionControllerProvider).client!;
-    final detail = await client.documentDetail(_docId);
+    final detail = await client.documentDetail(
+      _docId,
+      cancelToken: cancelToken,
+    );
     _reducer = DocumentSlotReducer(docId: _docId, runId: runId)
       ..alignDetail(detail);
     state = state.copyWith(
@@ -121,10 +160,10 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
     );
   }
 
-  Future<void> _subscribe(String runId) async {
+  Future<void> _subscribe(String runId, {CancelToken? cancelToken}) async {
     final client = ref.read(sessionControllerProvider).client;
     if (client == null) return;
-    final token = CancelToken();
+    final token = cancelToken ?? CancelToken();
     _cancelToken = token;
     ref.read(subscriptionRegistryProvider.notifier).register(token);
     ref.read(operationTrackerProvider.notifier).document(true);
@@ -191,22 +230,34 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
         }
       }
     } catch (error) {
-      state = state.copyWith(
-        error: error,
-        connection: DocumentConnection.recovering,
-      );
+      if (token.isCancelled || state.status == JobState.cancelled) {
+        state = state.copyWith(
+          status: JobState.cancelled,
+          connection: DocumentConnection.idle,
+          error: null,
+        );
+      } else {
+        state = state.copyWith(
+          error: error,
+          connection: DocumentConnection.recovering,
+        );
+      }
     } finally {
       ref.read(operationTrackerProvider.notifier).document(false);
       ref.read(subscriptionRegistryProvider.notifier).remove(token);
-      _cancelToken = null;
+      if (identical(_cancelToken, token)) _cancelToken = null;
     }
   }
 
   Future<void> pause() async {
     final client = ref.read(sessionControllerProvider).client;
     if (client == null) return;
-    final control = await client.pauseDocument(_docId);
-    state = state.copyWith(status: control.status);
+    try {
+      final control = await client.pauseDocument(_docId);
+      state = state.copyWith(status: control.status, error: null);
+    } catch (error) {
+      state = state.copyWith(error: error);
+    }
   }
 
   Future<void> resume({
@@ -214,18 +265,54 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
   }) async {
     final client = ref.read(sessionControllerProvider).client;
     if (client == null || state.active) return;
-    final control = await client.resumeDocument(_docId, request);
-    await _alignAfterControl(control.runId);
-    await _subscribe(control.runId);
+    final token = CancelToken();
+    _cancelToken = token;
+    state = state.copyWith(
+      status: JobState.running,
+      connection: DocumentConnection.connecting,
+      error: null,
+    );
+    try {
+      final control = await client.resumeDocument(_docId, request, token);
+      if (token.isCancelled || state.status == JobState.cancelled) return;
+      await _alignAfterControl(control.runId, cancelToken: token);
+      if (token.isCancelled || state.status == JobState.cancelled) return;
+      await _subscribe(control.runId, cancelToken: token);
+    } catch (error) {
+      if (token.isCancelled || state.status == JobState.cancelled) {
+        state = state.copyWith(
+          status: JobState.cancelled,
+          connection: DocumentConnection.idle,
+        );
+      } else {
+        state = state.copyWith(
+          status: JobState.failed,
+          connection: DocumentConnection.idle,
+          error: error,
+        );
+      }
+      if (identical(_cancelToken, token)) _cancelToken = null;
+    }
   }
 
   Future<void> cancel() async {
-    final client = ref.read(sessionControllerProvider).client;
-    if (client != null) {
-      final control = await client.cancelDocument(_docId);
-      state = state.copyWith(status: control.status);
+    final token = _cancelToken;
+    if (token != null && !token.isCancelled) {
+      token.cancel('user cancelled document');
     }
-    _cancelToken?.cancel('user cancelled document');
+    state = state.copyWith(
+      status: JobState.cancelled,
+      connection: DocumentConnection.idle,
+      error: null,
+    );
+    final client = ref.read(sessionControllerProvider).client;
+    if (client == null) return;
+    try {
+      final control = await client.cancelDocument(_docId);
+      state = state.copyWith(status: control.status, error: null);
+    } catch (error) {
+      state = state.copyWith(error: error);
+    }
   }
 
   Future<void> retryChunk(
@@ -235,22 +322,48 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
   }) async {
     if (extraPrompt != null &&
         (extraPrompt.runes.isEmpty || extraPrompt.runes.length > 2000)) {
-      throw ArgumentError('附言需为 1–2000 码点');
+      state = state.copyWith(error: ArgumentError('附言需为 1–2000 码点'));
+      return;
     }
     final slot = state.slotState.slots[chunkIndex];
     final client = ref.read(sessionControllerProvider).client;
     if (slot == null || client == null || state.active) return;
-    final control = await client.retryChunk(
-      _docId,
-      slot.chunkId,
-      DocumentRetryRequest(
-        modelOverride: modelOverride,
-        extraPrompt: extraPrompt,
-      ),
-    );
-    _reducer.beginRetry(control.runId, chunkIndex);
-    state = state.copyWith(slotState: _reducer.state, status: JobState.running);
-    await _subscribe(control.runId);
+    final token = CancelToken();
+    _cancelToken = token;
+    try {
+      final control = await client.retryChunk(
+        _docId,
+        slot.chunkId,
+        DocumentRetryRequest(
+          modelOverride: modelOverride,
+          extraPrompt: extraPrompt,
+        ),
+        token,
+      );
+      if (token.isCancelled || state.status == JobState.cancelled) return;
+      _reducer.beginRetry(control.runId, chunkIndex);
+      state = state.copyWith(
+        slotState: _reducer.state,
+        status: JobState.running,
+        connection: DocumentConnection.connecting,
+        error: null,
+      );
+      await _subscribe(control.runId, cancelToken: token);
+    } catch (error) {
+      if (token.isCancelled || state.status == JobState.cancelled) {
+        state = state.copyWith(
+          status: JobState.cancelled,
+          connection: DocumentConnection.idle,
+        );
+      } else {
+        state = state.copyWith(
+          status: JobState.failed,
+          connection: DocumentConnection.idle,
+          error: error,
+        );
+      }
+      if (identical(_cancelToken, token)) _cancelToken = null;
+    }
   }
 
   Future<void> export(DocumentExportRequest request, File destination) async {

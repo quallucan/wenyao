@@ -1,0 +1,208 @@
+import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:ai_translator/core/network/api_client.dart';
+import 'package:ai_translator/features/settings/presentation/provider_panels.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+import '../helpers/test_app.dart';
+
+class MockApiClient extends Mock implements ApiClient {}
+
+ProviderDto _savedProvider(ProviderWrite write, String id) => ProviderDto(
+  name: write.name,
+  adapterType: write.adapterType,
+  baseUrl: write.baseUrl,
+  isLocal: write.isLocal,
+  enabled: write.enabled,
+  proxy: write.proxy,
+  models: write.models,
+  providerId: id,
+  hasApiKey: write.apiKeyValue?.isNotEmpty ?? false,
+  headerNames: write.headersValue?.keys.toList() ?? const [],
+  createdAt: DateTime.utc(2026),
+);
+
+Future<void> _openCustomProvider(WidgetTester tester) async {
+  await tester.tap(find.text('新增 Provider'));
+  await tester.pumpAndSettle();
+  expect(find.text('选择模型提供商'), findsOneWidget);
+  await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('自定义提供商'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUpAll(() {
+    registerFallbackValue(
+      const ProviderWrite(
+        name: 'fallback',
+        adapterType: AdapterType.openai_compatible,
+        baseUrl: 'https://example.com/v1',
+      ),
+    );
+  });
+
+  test('adapter labels are friendly without changing wire values', () {
+    expect(adapterDisplayLabel(AdapterType.openai_compatible), 'OpenAI兼容');
+    expect(adapterDisplayLabel(AdapterType.anthropic), 'Anthropic');
+    expect(adapterDisplayLabel(AdapterType.gemini), 'Google Gemini');
+    expect(AdapterType.openai_compatible.name, 'openai_compatible');
+  });
+
+  testWidgets(
+    'custom provider has official hints and structured model/header editors',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        testPage(
+          const ProvidersPanel(),
+          session: readySession(client: MockApiClient()),
+        ),
+      );
+      await _openCustomProvider(tester);
+
+      expect(find.text('OpenAI兼容'), findsOneWidget);
+      expect(find.text('本地模型'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
+      expect(find.text('先保存'), findsNothing);
+      var fields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      expect(tester.widget<TextField>(fields.at(1)).controller!.text, isEmpty);
+      expect(
+        tester.widget<TextField>(fields.at(1)).decoration!.hintText,
+        'https://api.openai.com/v1',
+      );
+      await tester.tap(find.text('本地模型'));
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(fields.at(1)).decoration!.hintText,
+        'http://127.0.0.1:11434/v1',
+      );
+
+      await tester.ensureVisible(find.text('添加模型'));
+      await tester.tap(find.text('添加模型'));
+      await tester.pumpAndSettle();
+      fields = find.descendant(
+        of: find.byType(AlertDialog).last,
+        matching: find.byType(TextField),
+      );
+      expect(fields, findsNWidgets(2));
+      expect(find.text('调用模型 ID'), findsOneWidget);
+      expect(find.text('显示模型名'), findsOneWidget);
+      await tester.enterText(fields.at(0), 'gpt-4o-mini');
+      await tester.enterText(fields.at(1), '快速科研模型');
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(find.text('快速科研模型'), findsOneWidget);
+      expect(find.text('gpt-4o-mini'), findsNothing);
+
+      await tester.ensureVisible(find.text('自定义请求头（可选） · 未设置'));
+      await tester.tap(find.text('自定义请求头（可选） · 未设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加请求头'));
+      await tester.pump();
+      fields = find.descendant(
+        of: find.byType(AlertDialog).last,
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(fields.at(0), 'X-Research');
+      await tester.enterText(fields.at(1), 'secret');
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(find.text('自定义请求头（可选） · 待提交 1 项'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('preset picker opens OpenAI with its official URL', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      testPage(
+        const ProvidersPanel(),
+        session: readySession(client: MockApiClient()),
+      ),
+    );
+    await tester.tap(find.text('新增 Provider'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI'));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(tester.widget<TextField>(fields.at(0)).controller!.text, 'OpenAI');
+    expect(
+      tester.widget<TextField>(fields.at(1)).controller!.text,
+      'https://api.openai.com/v1',
+    );
+  });
+
+  testWidgets(
+    'official model fetch saves a new provider once then updates it',
+    (tester) async {
+      final api = MockApiClient();
+      ProviderDto? saved;
+      when(() => api.createProvider(any())).thenAnswer((invocation) async {
+        saved = _savedProvider(
+          invocation.positionalArguments.single as ProviderWrite,
+          'p1',
+        );
+        return saved!;
+      });
+      when(() => api.updateProvider('p1', any()))
+          .thenAnswer((invocation) async {
+            saved = _savedProvider(
+              invocation.positionalArguments.last as ProviderWrite,
+              'p1',
+            );
+            return saved!;
+          });
+      when(() => api.listProviders())
+          .thenAnswer((_) async => [if (saved != null) saved!]);
+      when(() => api.providerModels('p1')).thenAnswer(
+        (_) async => const ModelsResponse(
+          items: [
+            ModelItem(modelId: 'official-a', origin: ModelOrigin.remote),
+            ModelItem(modelId: 'official-b', origin: ModelOrigin.remote),
+          ],
+          warnings: [],
+        ),
+      );
+      await tester.pumpWidget(
+        testPage(const ProvidersPanel(), session: readySession(client: api)),
+      );
+      await tester.tap(find.text('新增 Provider'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OpenAI'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('获取官方模型列表'));
+      await tester.tap(find.text('获取官方模型列表'));
+      for (var attempt = 0; attempt < 20; attempt++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (find.text('选择官方模型').evaluate().isNotEmpty) break;
+      }
+
+      expect(find.text('选择官方模型'), findsOneWidget);
+      await tester.tap(find.text('official-a'));
+      await tester.pump();
+      await tester.tap(find.text('添加已选（1）'));
+      await tester.pumpAndSettle();
+      expect(find.text('official-a'), findsOneWidget);
+      await tester.ensureVisible(find.text('保存'));
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      verify(() => api.createProvider(any())).called(1);
+      verify(() => api.updateProvider('p1', any())).called(1);
+      expect(saved!.models.map((model) => model.modelId), ['official-a']);
+      expect(find.byType(ProviderEditDialog), findsNothing);
+    },
+  );
+}

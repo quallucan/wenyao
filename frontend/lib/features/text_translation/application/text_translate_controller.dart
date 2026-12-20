@@ -132,9 +132,10 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
       state = state.copyWith(error: StateError('后端尚未连接'));
       return;
     }
-    final route =
-        state.route ??
-        ref.read(sessionControllerProvider.notifier).routeFor(TaskType.text);
+    final routes = ref.read(sessionControllerProvider.notifier);
+    final route = routes.routeExists(state.route)
+        ? state.route
+        : routes.routeFor(TaskType.text);
     final requestId = client.context.newRequestId();
     state = state.copyWith(
       status: TranslationRunStatus.submitting,

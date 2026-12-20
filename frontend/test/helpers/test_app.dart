@@ -59,6 +59,8 @@ class TestSessionController extends SessionController {
   Future<void> restart() async {}
   @override
   Future<void> shutdown() async {}
+  @override
+  Future<void> saveClientPreferences() async {}
 }
 
 List<Override> testOverrides(

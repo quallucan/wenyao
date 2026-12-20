@@ -122,14 +122,18 @@ void main() {
   setUp(() => api = MockApiClient());
 
   test('document start aligns Detail, streams slots, retries chunk, and exports Markdown', () async {
-    when(() => api.startDocument(doc, any())).thenAnswer(
+    when(
+      () =>
+          api.startDocument(doc, any(), cancelToken: any(named: 'cancelToken')),
+    ).thenAnswer(
       (_) async => const DocumentControlResponse(
         docId: doc,
         runId: run,
         status: JobState.running,
       ),
     );
-    when(() => api.documentDetail(doc)).thenAnswer((_) async => detail());
+    when(() => api.documentDetail(doc, cancelToken: any(named: 'cancelToken')))
+        .thenAnswer((_) async => detail());
     when(
       () => api.streamDocument(
         doc,
@@ -145,7 +149,7 @@ void main() {
         doneEvent(run, 'final snapshot'),
       ]),
     );
-    when(() => api.retryChunk(doc, chunk, any())).thenAnswer(
+    when(() => api.retryChunk(doc, chunk, any(), any())).thenAnswer(
       (_) async => const DocumentControlResponse(
         docId: doc,
         runId: retryRun,
@@ -222,7 +226,13 @@ void main() {
   test(
     'retry error reloads authoritative Detail and restores previous chunk',
     () async {
-      when(() => api.startDocument(doc, any())).thenAnswer(
+      when(
+        () => api.startDocument(
+          doc,
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
         (_) async => const DocumentControlResponse(
           docId: doc,
           runId: run,
@@ -230,7 +240,9 @@ void main() {
         ),
       );
       var detailCalls = 0;
-      when(() => api.documentDetail(doc)).thenAnswer((_) async {
+      when(
+        () => api.documentDetail(doc, cancelToken: any(named: 'cancelToken')),
+      ).thenAnswer((_) async {
         detailCalls++;
         if (detailCalls == 1) return detail();
         return detail(
@@ -254,7 +266,7 @@ void main() {
           doneEvent(run, 'committed'),
         ]),
       );
-      when(() => api.retryChunk(doc, chunk, any())).thenAnswer(
+      when(() => api.retryChunk(doc, chunk, any(), any())).thenAnswer(
         (_) async => const DocumentControlResponse(
           docId: doc,
           runId: retryRun,
@@ -299,7 +311,13 @@ void main() {
   test(
     '410 resynchronizes Detail snapshot before continuing GET stream',
     () async {
-      when(() => api.startDocument(doc, any())).thenAnswer(
+      when(
+        () => api.startDocument(
+          doc,
+          any(),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer(
         (_) async => const DocumentControlResponse(
           docId: doc,
           runId: run,
@@ -307,7 +325,9 @@ void main() {
         ),
       );
       var detailCalls = 0;
-      when(() => api.documentDetail(doc)).thenAnswer((_) async {
+      when(
+        () => api.documentDetail(doc, cancelToken: any(named: 'cancelToken')),
+      ).thenAnswer((_) async {
         detailCalls++;
         return detailCalls == 1
             ? detail()

@@ -59,7 +59,7 @@ final class _DocumentTranslationPageState
           unawaited(
             showDialog<void>(
               context: context,
-              builder: (_) =>
+              builder: (dialogContext) =>
                   _ExportDialog(docId: id, format: ExportFormat.markdown),
             ),
           );
@@ -79,18 +79,18 @@ final class _DocumentTranslationPageState
     if (session.info?.mode == 'remote') {
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogContext) => AlertDialog(
           title: const Text('确认上传文件'),
           content: Text(
             '文件将上传至 ${session.info?.mode == 'remote' ? session.trustDomainKey : '远程后端'}，模型处理路由将在开始前再次确认。',
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('取消'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('确认上传'),
             ),
           ],
@@ -216,8 +216,15 @@ final class _SelectedDocumentBody extends ConsumerWidget {
                     '行内公式 ${overview.protection.mathInline} · 块公式 ${overview.protection.mathBlock} · '
                     '代码 ${overview.protection.code} · 其他 ${overview.protection.other}',
                   ),
-                  for (final section in overview.sections)
-                    _SectionTree(section: section),
+                  ExpansionTile(
+                    title: Text('章节结构（${overview.sections.length}）'),
+                    initiallyExpanded: overview.sections.length <= 6,
+                    tilePadding: EdgeInsets.zero,
+                    children: [
+                      for (final section in overview.sections)
+                        _SectionTree(section: section),
+                    ],
+                  ),
                   for (final warning in overview.warnings)
                     ErrorFeedbackBanner(
                       feedback: ErrorFeedbackMapper.fromWarning(warning.code),
@@ -244,8 +251,33 @@ final class _SelectedDocumentBody extends ConsumerWidget {
                   Text(
                     '3 运行：${state.status.name} · ${state.slotState.lastSequence} 帧',
                   ),
+                  if (state.active) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          '翻译中…',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '翻译中… 已完成 ${state.detail?.completedChunks ?? state.overview?.completedChunks ?? 0} / ${state.detail?.totalChunks ?? state.overview?.totalChunks ?? 0} 块',
+                    ),
+                  ],
                   LinearProgressIndicator(
-                    value: (state.detail?.progressPercent ?? 0) / 100,
+                    value:
+                        (state.detail?.progressPercent ??
+                            state.overview?.progressPercent ??
+                            0) /
+                        100,
                   ),
                   if (state.retryAfterMs != null)
                     RateLimitBanner(
@@ -284,16 +316,26 @@ final class _SelectedDocumentBody extends ConsumerWidget {
                             : null,
                         child: const Text('恢复'),
                       ),
-                      TextButton(
-                        onPressed: state.status == JobState.cancelled
-                            ? null
-                            : ref
+                      FilledButton.tonalIcon(
+                        key: const Key('document-interrupt'),
+                        style: FilledButton.styleFrom(
+                          foregroundColor: Theme.of(context)
+                              .colorScheme
+                              .onErrorContainer,
+                          backgroundColor: Theme.of(context)
+                              .colorScheme
+                              .errorContainer,
+                        ),
+                        onPressed: state.active
+                            ? ref
                                   .read(
                                     documentJobControllerProvider(docId)
                                         .notifier,
                                   )
-                                  .cancel,
-                        child: const Text('取消'),
+                                  .cancel
+                            : null,
+                        icon: const Icon(Icons.stop_circle_outlined),
+                        label: const Text('打断翻译'),
                       ),
                     ],
                   ),
@@ -361,18 +403,18 @@ final class _SelectedDocumentBody extends ConsumerWidget {
     );
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('确认模型与数据去向'),
         content: Text(
           '${route?.modelId ?? '使用场景默认模型'}\n${privacy.label}\n开始后将产生模型调用费用。',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('确认开始'),
           ),
         ],
@@ -463,11 +505,21 @@ final class DocumentChunkCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: AcademicMarkdownRenderer(
-                      source: slot.sourceMarkdown,
+                    child: Container(
+                      padding: const EdgeInsets.only(right: 12),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          right: BorderSide(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
+                        ),
+                      ),
+                      child: AcademicMarkdownRenderer(
+                        source: slot.sourceMarkdown,
+                      ),
                     ),
                   ),
-                  const VerticalDivider(),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: AcademicMarkdownRenderer(source: slot.displayText),
                   ),
@@ -489,7 +541,7 @@ final class DocumentChunkCard extends ConsumerWidget {
     final controller = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('单块重译'),
         content: TextField(
           controller: controller,
@@ -499,11 +551,11 @@ final class DocumentChunkCard extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('开始重译'),
           ),
         ],
@@ -531,7 +583,7 @@ final class _ExportBar extends ConsumerWidget {
       FilledButton.icon(
         onPressed: () => showDialog<void>(
           context: context,
-          builder: (_) =>
+          builder: (dialogContext) =>
               _ExportDialog(docId: docId, format: ExportFormat.markdown),
         ),
         icon: const Icon(Icons.download),
@@ -541,7 +593,7 @@ final class _ExportBar extends ConsumerWidget {
         onPressed: ref.watch(sessionControllerProvider).pdfEnabled
             ? () => showDialog<void>(
                 context: context,
-                builder: (_) =>
+                builder: (dialogContext) =>
                     _ExportDialog(docId: docId, format: ExportFormat.pdf),
               )
             : null,
@@ -616,7 +668,7 @@ final class _ExportDialogState extends ConsumerState<_ExportDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => Navigator.of(context).pop(),
         child: const Text('取消'),
       ),
       FilledButton(
@@ -638,7 +690,7 @@ final class _ExportDialogState extends ConsumerState<_ExportDialog> {
           await ref
               .read(documentJobControllerProvider(widget.docId).notifier)
               .export(request, File(path));
-          if (context.mounted) Navigator.pop(context);
+          if (context.mounted) Navigator.of(context).pop();
         },
         child: const Text('选择位置并导出'),
       ),
@@ -672,12 +724,12 @@ final class _PrivacyCleanupBar extends ConsumerWidget {
             ),
             onPressed: () => showDialog<void>(
               context: context,
-              builder: (_) => AlertDialog(
+              builder: (dialogContext) => AlertDialog(
                 title: const Text('删除整个文档任务'),
                 content: const Text('删除数据库手稿、IR、全部块、译文、回放缓存、断点及工作区。此操作不可撤销。'),
                 actions: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.of(dialogContext).pop(),
                     child: const Text('取消'),
                   ),
                   FilledButton(
@@ -685,7 +737,7 @@ final class _PrivacyCleanupBar extends ConsumerWidget {
                       ref
                           .read(documentJobControllerProvider(docId).notifier)
                           .delete();
-                      Navigator.pop(context);
+                      Navigator.of(dialogContext).pop();
                     },
                     child: const Text('永久删除'),
                   ),

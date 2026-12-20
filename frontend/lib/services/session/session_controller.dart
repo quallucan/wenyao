@@ -31,6 +31,8 @@ final class SessionState {
     this.diagnostic = '',
     this.notices = const [],
     this.temporaryRoutes = const {},
+    this.lastRoutes = const {},
+    this.modelDisplayNames = const {},
   });
   final SessionStatus status;
   final ApiClient? client;
@@ -45,6 +47,8 @@ final class SessionState {
   final String diagnostic;
   final List<String> notices;
   final Map<TaskType, Route?> temporaryRoutes;
+  final Map<TaskType, Route> lastRoutes;
+  final Map<String, String> modelDisplayNames;
   bool get isReady =>
       status == SessionStatus.ready || status == SessionStatus.degraded;
   bool get pdfEnabled => health?.typstAvailable ?? false;
@@ -63,6 +67,8 @@ final class SessionState {
     String? diagnostic,
     List<String>? notices,
     Map<TaskType, Route?>? temporaryRoutes,
+    Map<TaskType, Route>? lastRoutes,
+    Map<String, String>? modelDisplayNames,
   }) => SessionState(
     status: status ?? this.status,
     client: client ?? this.client,
@@ -77,6 +83,8 @@ final class SessionState {
     diagnostic: diagnostic ?? this.diagnostic,
     notices: notices ?? this.notices,
     temporaryRoutes: temporaryRoutes ?? this.temporaryRoutes,
+    lastRoutes: lastRoutes ?? this.lastRoutes,
+    modelDisplayNames: modelDisplayNames ?? this.modelDisplayNames,
   );
 }
 
@@ -143,6 +151,10 @@ class SessionController extends Notifier<SessionState> {
     state = const SessionState(status: SessionStatus.starting);
     try {
       final bootstrap = await _dependencies.bootstrapStore.load();
+      state = state.copyWith(
+        lastRoutes: bootstrap.lastRoutes,
+        modelDisplayNames: bootstrap.modelDisplayNames,
+      );
       if (bootstrap.mode == BackendModePreference.remote) {
         await _startRemote(bootstrap);
       } else {
@@ -275,6 +287,8 @@ class SessionController extends Notifier<SessionState> {
       supervisor: supervisor,
       trustDomainKey: trustDomain,
       notices: [if (degraded) 'Typst 不可用：PDF 导出已禁用，Markdown 导出仍可使用。'],
+      lastRoutes: state.lastRoutes,
+      modelDisplayNames: state.modelDisplayNames,
     );
     unawaited(_loadAuxiliary(client));
   }
@@ -339,19 +353,85 @@ class SessionController extends Notifier<SessionState> {
   void applyProviders(List<ProviderDto> providers) =>
       state = state.copyWith(providers: providers);
   void setTemporaryRoute(TaskType task, Route? route) {
+    final lastRoutes = {...state.lastRoutes};
+    if (route == null) {
+      lastRoutes.remove(task);
+    } else {
+      lastRoutes[task] = route;
+    }
     state = state.copyWith(
       temporaryRoutes: {...state.temporaryRoutes, task: route},
+      lastRoutes: lastRoutes,
     );
+    unawaited(saveClientPreferences());
+  }
+
+  Route? firstConfiguredRoute([List<ProviderDto>? providers]) {
+    for (final provider in providers ?? state.providers) {
+      if (provider.enabled && provider.models.isNotEmpty) {
+        return Route(
+          providerId: provider.providerId,
+          modelId: provider.models.first.modelId,
+        );
+      }
+    }
+    return null;
+  }
+
+  bool routeExists(Route? route, [List<ProviderDto>? providers]) {
+    if (route == null) return false;
+    for (final provider in providers ?? state.providers) {
+      if (provider.enabled &&
+          provider.providerId == route.providerId &&
+          provider.models.any((model) => model.modelId == route.modelId)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Route? routeFor(TaskType task) {
-    if (state.temporaryRoutes[task] != null) return state.temporaryRoutes[task];
+    final temporary = state.temporaryRoutes[task];
+    if (routeExists(temporary)) return temporary;
+    final last = state.lastRoutes[task];
+    if (routeExists(last)) return last;
     final routes = state.settings.routes;
-    return switch (task) {
-      TaskType.word => routes.word ?? routes.defaultRoute,
-      TaskType.text => routes.text ?? routes.defaultRoute,
-      TaskType.document => routes.document ?? routes.defaultRoute,
+    final configured = switch (task) {
+      TaskType.word => routes.word,
+      TaskType.text => routes.text,
+      TaskType.document => routes.document,
     };
+    if (routeExists(configured)) return configured;
+    if (routeExists(routes.defaultRoute)) return routes.defaultRoute;
+    return firstConfiguredRoute();
+  }
+
+  String modelDisplayName(String providerId, String modelId) =>
+      state.modelDisplayNames['$providerId::$modelId'] ?? modelId;
+
+  Future<void> saveModelDisplayNames(
+    String providerId,
+    Map<String, String> names,
+  ) async {
+    final updated = {...state.modelDisplayNames}
+      ..removeWhere((key, _) => key.startsWith('$providerId::'));
+    for (final entry in names.entries) {
+      if (entry.key.isNotEmpty && entry.value.trim().isNotEmpty) {
+        updated['$providerId::${entry.key}'] = entry.value.trim();
+      }
+    }
+    state = state.copyWith(modelDisplayNames: updated);
+    await saveClientPreferences();
+  }
+
+  Future<void> saveClientPreferences() async {
+    final current = await _dependencies.bootstrapStore.load();
+    await _dependencies.bootstrapStore.save(
+      current.copyWith(
+        lastRoutes: state.lastRoutes,
+        modelDisplayNames: state.modelDisplayNames,
+      ),
+    );
   }
 
   Future<void> shutdown() async {

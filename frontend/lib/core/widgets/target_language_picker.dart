@@ -31,7 +31,7 @@ final class TargetLanguagePickerState extends State<TargetLanguagePicker> {
   Future<void> open() async {
     final result = await showDialog<LanguagePickerResult>(
       context: context,
-      builder: (_) => _LanguageDialog(
+      builder: (dialogContext) => _LanguageDialog(
         target: widget.target,
         source: widget.source,
         catalog: widget.catalog,

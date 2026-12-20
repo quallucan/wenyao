@@ -10,12 +10,16 @@ final class ClientBootstrap {
     this.credentialReference,
     this.saveDirectory,
     this.windowGeometry,
+    this.lastRoutes = const {},
+    this.modelDisplayNames = const {},
   });
   final BackendModePreference mode;
   final String? remoteUrl;
   final String? credentialReference;
   final String? saveDirectory;
   final WindowGeometry? windowGeometry;
+  final Map<TaskType, Route> lastRoutes;
+  final Map<String, String> modelDisplayNames;
 
   factory ClientBootstrap.fromJson(Json json) {
     checkKeys(
@@ -27,6 +31,8 @@ final class ClientBootstrap {
         'credential_reference',
         'save_directory',
         'window',
+        'last_routes',
+        'model_display_names',
       },
     );
     return ClientBootstrap(
@@ -39,6 +45,11 @@ final class ClientBootstrap {
       windowGeometry: json['window'] == null
           ? null
           : WindowGeometry.fromJson(jsonMap(json['window'])),
+      lastRoutes: _lastRoutesFromJson(json['last_routes']),
+      modelDisplayNames: json['model_display_names'] == null
+          ? const {}
+          : jsonMap(json['model_display_names'])
+                .map((key, value) => MapEntry(key, stringValue(value))),
     );
   }
   Json toJson() => {
@@ -47,7 +58,47 @@ final class ClientBootstrap {
     'credential_reference': credentialReference,
     'save_directory': saveDirectory,
     'window': windowGeometry?.toJson(),
+    'last_routes': {
+      for (final entry in lastRoutes.entries)
+        entry.key.name: entry.value.toJson(),
+    },
+    'model_display_names': modelDisplayNames,
   };
+
+  ClientBootstrap copyWith({
+    BackendModePreference? mode,
+    String? remoteUrl,
+    String? credentialReference,
+    String? saveDirectory,
+    WindowGeometry? windowGeometry,
+    Map<TaskType, Route>? lastRoutes,
+    Map<String, String>? modelDisplayNames,
+  }) => ClientBootstrap(
+    mode: mode ?? this.mode,
+    remoteUrl: remoteUrl ?? this.remoteUrl,
+    credentialReference: credentialReference ?? this.credentialReference,
+    saveDirectory: saveDirectory ?? this.saveDirectory,
+    windowGeometry: windowGeometry ?? this.windowGeometry,
+    lastRoutes: lastRoutes ?? this.lastRoutes,
+    modelDisplayNames: modelDisplayNames ?? this.modelDisplayNames,
+  );
+
+  static Map<TaskType, Route> _lastRoutesFromJson(Object? value) {
+    if (value == null) return const {};
+    final json = jsonMap(value);
+    checkKeys(
+      json,
+      required: const {},
+      optional: TaskType.values.map((task) => task.name).toSet(),
+    );
+    return {
+      for (final entry in json.entries)
+        if (entry.value != null)
+          enumValue(entry.key, TaskType.values): Route.fromJson(
+            jsonMap(entry.value),
+          ),
+    };
+  }
 }
 
 enum BackendModePreference { sidecar, remote }
