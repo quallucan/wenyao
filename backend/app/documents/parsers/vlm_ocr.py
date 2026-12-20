@@ -2,12 +2,15 @@
 
 import asyncio
 import json
+import re
 from base64 import b64encode
 from hashlib import sha256
 from uuid import uuid4
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
+from app.documents.captions import PANEL, caption_label, caption_match
+from app.documents.ir import Builder, inline, inline_text
 from app.llm.adapters.base import ChatRequest, Message
 from app.platform.paths import ROOT
 from app.platform.process import private_process
@@ -20,14 +23,30 @@ PROMPTS = {
     "vlm": (
         "请将本页科研论文图像精确转录为结构化 Markdown。忠实保留所有标题层级、正文段落（按正确多栏阅读顺序）、"
         "Markdown 表格、以及行内 $...$ 与块级 $$...$$ LaTeX 数学公式。忽略页眉、页脚与页码。"
-        "图表标题与完整说明保留编号并各自独立成段，忽略图中坐标与面板标签。"
-        "仅输出转录 Markdown，严禁翻译、解释或包裹外层代码块。"
+        "严禁翻译、解释或包裹外层代码块。必须按以下格式输出四个原样分隔符，空段也保留：\n"
+        "<!-- BODY_START -->\n"
+        "仅本页连贯正文、章节标题、列表、表格数据和公式。保留正文中的图表引用，"
+        "绝不混入图注、表注、插图内部坐标轴、刻度、图例或 A/B/C 子图标号。\n"
+        "<!-- BODY_END -->\n"
+        "<!-- CAPTIONS_START -->\n"
+        "仅本页完整图注与表注。每条独立成段，以原文精确编号开头（Fig. 1.、Table 1.、图 1 等）。"
+        "同一图的多段说明及 (A)、(B) 等子图说明合为一条，勿拆分、截断或重复。无图注则留空。\n"
+        "<!-- CAPTIONS_END -->"
     ),
     "ocr": (
         "Convert this academic document page image into clean Markdown with accurate LaTeX math "
         "($...$ and $$...$$) and GFM tables in reading order. Omit running headers/footers/page "
-        "numbers. Keep each numbered figure or table caption in a separate paragraph, "
-        "omitting plot ticks and panel labels. Output raw Markdown only without code fences or commentary."
+        "numbers. Do not translate, comment or wrap in code fences. Always emit all four exact "
+        "markers in this order, even for empty sections:\n"
+        "<!-- BODY_START -->\n"
+        "Only continuous prose, headings, lists, tables and equations. Keep prose references but "
+        "NO figure/table captions, plot axes, ticks, legends or interior A/B/C panel labels.\n"
+        "<!-- BODY_END -->\n"
+        "<!-- CAPTIONS_START -->\n"
+        "Only complete figure and table captions, one paragraph each starting with the exact "
+        "printed label (Fig. 1., Table 1., 图 1 etc.). Combine all paragraphs and (A), (B) panel "
+        "descriptions for one figure into one entry. Never truncate. Leave empty if none.\n"
+        "<!-- CAPTIONS_END -->"
     ),
 }
 
@@ -114,30 +133,139 @@ async def transcribe(reader, count, mode, lease, gateway, limits):
     return pages
 
 
+MARKER = re.compile(r"<!--\s*((?:BODY|CAPTIONS)_(?:START|END))\s*-->", re.IGNORECASE)
+DECORATION = re.compile(r"^[ \t>]*(?:#{1,6}[ \t]+)?", re.MULTILINE)
+PAGE_RULE = re.compile(r"\A\s*---+[ \t]*\n|\n[ \t]*\n[ \t]*---+\s*\Z")
+PLOT_LABEL = re.compile(
+    r"(?:\(?[A-Z]\)?(?:\s+\(?[A-Z]\)?)*|[↑↓]+|(?:[-+−]?\d+(?:\.\d+)?\s+){2,}[-+−]?\d+(?:\.\d+)?"
+    r"|[\wμ°% /-]{1,24}\([a-zA-Zμ°% /.-]{1,8}\))"
+)
+
+
+class PageBuilder(Builder):
+    """Intercept caption headings before they enter the document's section stack."""
+
+    def __init__(self):
+        super().__init__()
+        self.soft_wraps = set()
+        self.label_only = None
+
+    def page_markdown(self, number, text):
+        # Keep Markdown dependencies in the parse worker, not sidecar startup.
+        from .markdown import append_markdown
+
+        self.page = number
+        parts = MARKER.split(text)
+        self.has_figures = any(
+            caption_label(line) for part in parts[::2] for line in part.splitlines()
+        )
+        markers = [m.upper() for m in parts[1::2]]
+        if "BODY_START" not in markers:
+            # A provider may drop the body delimiter or emit only stray end tags.
+            body = parts[::2]
+            if "CAPTIONS_START" in markers:
+                body = body[: markers.index("CAPTIONS_START") + 1]
+            append_markdown(self, PAGE_RULE.sub("", "\n".join(body)))
+        # Never pass control comments to CommonMark: an HTML block can swallow
+        # adjacent Markdown. Respect the marked regions, including empty pages.
+        for marker, section in zip(markers, parts[2::2], strict=True):
+            if marker == "BODY_START":
+                append_markdown(self, PAGE_RULE.sub("", section))
+            elif marker == "CAPTIONS_START":
+                self.captions(section)
+
+    def captions(self, text):
+        # In an explicit section blank lines and unmarked continuations belong
+        # to the same caption until the next numbered label, not the body.
+        lines = []
+        target = None
+        for line in text.splitlines():
+            label = caption_label(line, explicit=True)
+            if label and lines:
+                self.caption(target, "\n".join(lines))
+                lines = []
+            if label:
+                target = label
+            lines.append(line)
+        self.caption(target, "\n".join(lines))
+
+    def caption(self, label, text):
+        from .markdown import spans
+
+        text = DECORATION.sub("", text).strip()
+        if text:
+            match = caption_match(text)
+            label_only = match and match.end() == len(text)
+            # Avoid nesting a bold label inside the IR's caption emphasis.
+            if match and match[0].startswith(("**", "__")) and match[0].count(match[0][:2]) == 2:
+                text = match[0].replace(match[0][:2], "") + text[match.end() :]
+            super().add("caption", page=self.page, target=label, content=spans(text))
+            self.label_only = self.blocks[-1] if label_only else None
+
+    def add(self, kind, **values):
+        if kind not in ("heading", "paragraph"):
+            super().add(kind, page=self.page, **values)
+            return
+        text = inline_text(values["content"])
+        # A single soft newline may separate a caption from prose or another
+        # caption in OCR Markdown. Never inspect fenced code or table cells.
+        lines = []
+        label = None
+        panel = PANEL.match(text) and self.blocks and self.blocks[-1]["kind"] == "caption"
+        for line in text.splitlines():
+            if (
+                self.has_figures
+                and kind == "paragraph"
+                and not label
+                and not panel
+                and PLOT_LABEL.fullmatch(line.strip(" >*_"))
+            ):
+                continue
+            target = caption_label(line)
+            if target and lines:
+                self.prose_or_caption(kind, values, label, lines)
+                lines = []
+            if target:
+                label = target
+            lines.append(line)
+        if lines:
+            self.prose_or_caption(kind, values, label, lines)
+
+    def prose_or_caption(self, kind, values, label, lines):
+        from .markdown import spans
+
+        text = "\n".join(lines)
+        if label:
+            self.caption(label, text)
+            return
+        previous = self.blocks[-1] if self.blocks else None
+        if (
+            previous
+            and previous["page"] == self.page
+            and previous["kind"] == "caption"
+            and (PANEL.match(text) or (previous is self.label_only and kind == "paragraph"))
+        ):
+            previous["content"].extend([inline("\n\n", "break"), *spans(DECORATION.sub("", text))])
+            self.label_only = None
+            return
+        if kind == "paragraph" and text.endswith("\xad"):
+            self.soft_wraps.add(len(self.blocks) + 1)
+            text = text[:-1]
+        if text:
+            if text != inline_text(values["content"]):
+                values = dict(values, content=spans(text))
+            super().add(kind, page=self.page, **values)
+
+
 def parse_pages(data):
-    from app.documents.ir import Builder, inline_text
+    from .pdf import merge_pages
 
-    from .markdown import append_markdown
-    from .pdf import caption_label, merge_pages
-
-    b = Builder()
+    b = PageBuilder()
     pages = json.loads(data)
     b.pages = len(pages)
-    soft_wraps = set()
     for number, text in enumerate(pages, 1):
-        start = len(b.blocks)
-        append_markdown(b, text)
-        for block in b.blocks[start:]:
-            block["page"] = number
-            if block["kind"] == "paragraph":
-                tail = block["content"][-1]
-                if tail.raw.endswith("\xad"):
-                    soft_wraps.add(block["id"])
-                    block["content"][-1] = tail.model_copy(update={"raw": tail.raw[:-1]})
-                label = caption_label(inline_text(block["content"]).lstrip("*> _"))
-                if label:
-                    block.update(kind="caption", target=label)
-    b.blocks = merge_pages(b.blocks, soft_wraps)
+        b.page_markdown(number, text)
+    b.blocks = merge_pages(b.blocks, b.soft_wraps)
     return b.finish(data, "pdf")
 
 

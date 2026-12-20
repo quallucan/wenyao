@@ -107,17 +107,16 @@ class Transpiler:
             ):
                 self.footnotes[m[1]] = m[2]
         line = 1
-        assembler = MarkdownAssembler(ir, None)
-        previous = None
-        for c in chunks:
-            part = (
-                assembler.fragment(c, previous)
-                if "block_refs_json" in c
-                else c["translated_markdown"]
-            )
+        self.chunk_numbers = []
+        fragments = (
+            MarkdownAssembler(ir, None).fragments(chunks)
+            if chunks and "block_refs_json" in chunks[0]
+            else enumerate((c["translated_markdown"] for c in chunks), 1)
+        )
+        for number, part in fragments:
             self.starts.append(line + len(part) - len(part.lstrip("\n")))
+            self.chunk_numbers.append(number)
             line += part.count("\n")
-            previous = c
 
     def formula(self, raw, line, display, bad):
         ident = len(self.formulas)
@@ -132,7 +131,9 @@ class Transpiler:
                 self.macros.checked(raw),
                 display,
                 line,
-                max(1, bisect_right(self.starts, line)),
+                self.chunk_numbers[max(0, bisect_right(self.starts, line) - 1)]
+                if self.chunk_numbers
+                else 1,
                 label,
             )
         f = self.cache[ident]
@@ -186,7 +187,7 @@ class Transpiler:
         parts = []
         rows = None
         ti = 0
-        for t in self.tokens:
+        for index, t in enumerate(self.tokens):
             k = t.type
             if k == "inline":
                 text = self.inline(t, bad)
@@ -226,7 +227,21 @@ class Transpiler:
                 rows = None
                 ti += 1
             elif k == "hr":
-                parts.append("#line(length: 100%)\n")
+                # Start the caption appendix on a clean page rather than
+                # orphaning its Markdown rule at the foot of the references.
+                if (
+                    index + 2 < len(self.tokens)
+                    and self.tokens[index + 1].type == "heading_open"
+                    and self.tokens[index + 1].tag == "h2"
+                    and self.tokens[index + 2].content == "图表说明"
+                ):
+                    parts.append(
+                        "#pagebreak(weak: true)\n"
+                        "#show heading.where(level: 2): set block(below: 0.8em)\n"
+                        "#show heading.where(level: 3): set block(above: 1.2em, below: 0.45em)\n"
+                    )
+                else:
+                    parts.append("#line(length: 100%)\n")
             elif t.content:
                 parts.append(text_node(t.content))
         return "".join(parts)

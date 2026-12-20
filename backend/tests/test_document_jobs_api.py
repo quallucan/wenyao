@@ -358,6 +358,14 @@ async def test_science_pdf_context(api, model, app):
         assert len({b.page for b in blocks}) == 1
         assert len({b.kind == "caption" for b in blocks}) == 1
     assert [len(p["figures"]) for p in row["pages"]] == [1, 1, 1, 1, 0, 0]
+    assert row["snapshot"] == stream[-1][1]["final_text"]
+    prose, appendix = row["snapshot"].split("\n\n---\n\n## 图表说明\n\n")
+    assert "【图注" not in row["snapshot"]
+    assert [s for s in appendix.splitlines() if s.startswith("### ")] == [
+        f"### Fig. {i}" for i in range(1, 5)
+    ]
+    for ending in endings:
+        assert ending not in prose and ending in appendix
     if profile.context_window == 128000:
         assert row["total_chunks"] == 10  # Six pages of prose plus four independent captions.
     used = [estimate(req.system + req.messages[0].content) for req in model.prompts]
@@ -374,6 +382,9 @@ async def test_page_sync_and_authenticated_png(api, app, model):
         page = pdf.new_page(width=360, height=480)
         page.insert_text((20, 50), "page boundary.")
         page.insert_text((20, 96), "Body next paragraph.")
+        page.insert_text((20, 160), "Figure 2: Another caption.", fontsize=9)
+        page.insert_text((20, 250), "References", fontsize=16)
+        page.insert_text((20, 285), "Smith et al.")
         source = pdf.tobytes()
     response = await api.post(D, headers=headers(), files={"file": ("pages.pdf", source)})
     assert response.status_code == 201, response.text
@@ -397,8 +408,13 @@ async def test_page_sync_and_authenticated_png(api, app, model):
     assert not first["cross_page_from_prev"] and not second["cross_page_to_next"]
     bridge = "译文 crosses the page boundary."
     assert first["translated_markdown"] == "译文 first sentence.\n\n" + bridge
-    assert second["translated_markdown"] == bridge + "\n\n译文 next paragraph."
-    assert second["figures"] == [] and len(first["figures"]) == 1
+    assert second["translated_markdown"] == (
+        bridge + "\n\n译文 next paragraph.\n\n# References\n\nSmith et al."
+    )
+    assert len(second["figures"]) == len(first["figures"]) == 1
+    other = second["figures"][0]
+    assert other["label"] == "Fig. 2" and other["status"] == "completed"
+    assert other["translated_markdown"] == "*Figure 2: Another caption.*"
     caption = first["figures"][0]
     assert caption["label"] == "Fig. 1" and caption["status"] == "completed"
     assert (
@@ -407,7 +423,15 @@ async def test_page_sync_and_authenticated_png(api, app, model):
         == "*Fig. 1. Separate caption.*"
     )
     assert row["snapshot"].count(bridge) == row["snapshot"].count("Separate caption.") == 1
-    assert "> **【图注 · Fig. 1】**" in row["snapshot"] == stream[-1][1]["final_text"]
+    assert (
+        row["snapshot"]
+        == stream[-1][1]["final_text"]
+        == (
+            "【英语】\n\n译文 first sentence.\n\n" + bridge + "\n\n译文 next paragraph.\n\n"
+            "# References\n\nSmith et al.\n\n---\n\n## 图表说明\n\n"
+            "### Fig. 1\n\nSeparate caption.\n\n### Fig. 2\n\nAnother caption.\n"
+        )
+    )
     export = await api.post(path + "/export", headers=headers(), json={"format": "markdown"})
     assert export.content == row["snapshot"].encode()
 
