@@ -7,14 +7,10 @@ import pymupdf as fitz
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
+from app.documents.captions import PANEL, caption_label
 from app.documents.ir import Builder, Inline, inline, inline_text
 
 NUMBERED = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+")
-CAPTION = re.compile(
-    r"^((?:(?:Extended Data|Supplementary)\s+)?Fig(?:ure)?\.?|Table|图|表)"
-    r"\s*(S?\d+[A-Za-z]?)(?:\s*[.:：—–-]|\s+\([A-Za-z]\))",
-    re.IGNORECASE,
-)
 FIGURE_REFERENCE = re.compile(
     r"^(?:Fig(?:ure)?\.?|Table)\s*S?\d+[A-Za-z]?\s+(?:shows?|plots?|illustrates?|lists?)\b",
     re.IGNORECASE,
@@ -168,7 +164,7 @@ def heading_candidate(a):
     return (
         not a.math
         and not a.content
-        and not CAPTION.match(text)
+        and not caption_label(text)
         and 3 <= len(text) < 180
         and re.search(r"[A-Za-z\u4e00-\u9fff]{2,}", text)
         and (not text.endswith((".", "。", "!", "！", "?", "？")) or NUMBERED.match(text))
@@ -219,15 +215,6 @@ def merge_headings(lines, levels):
         yield pending
 
 
-def caption_label(text):
-    if match := CAPTION.match(text):
-        prefix = re.sub(r"Fig(?:ure)?\.?$", "Fig.", match[1], flags=re.IGNORECASE)
-        if prefix.lower() == "table":
-            prefix = "Table"
-        return f"{prefix} {match[2]}"
-    return None
-
-
 def graphic_boxes(page, drawings, grids, lines):
     images = [fitz.Rect(i["bbox"]) for i in page.get_image_info(xrefs=True)]
     vectors = page.cluster_drawings(drawings=drawings) if drawings else []
@@ -240,7 +227,7 @@ def graphic_boxes(page, drawings, grids, lines):
     # Extend only over the graphics immediately above a caption, not adjacent columns.
     zones = []
     for a in lines:
-        if not CAPTION.match(a.text):
+        if not caption_label(a.text):
             continue
         x, y, right, _ = a.box
         band = [r for r in boxes if x - 8 <= (r.x0 + r.x1) / 2 <= right + 8 and r.y1 <= y + 2]
@@ -258,7 +245,7 @@ def graphic_label(a, boxes):
     if (
         a.cells
         or len(a.text) > 25
-        or CAPTION.match(a.text)
+        or caption_label(a.text)
         or VERB.search(a.text)
         or a.text.endswith((".", "?", "!", "。", "！", "？", ":", "："))
     ):
@@ -303,12 +290,16 @@ def separate_captions(lines, body):
                 continue
             if (
                 a.cells
-                or CAPTION.match(a.text)
+                or caption_label(a.text)
                 or a.size > cap.size + 0.8
                 or a.size > max(body, cap.size) + 0.1
                 or (a.block != group[-1].block and FIGURE_REFERENCE.match(a.text))
                 or (a.bold and (NUMBERED.match(a.text) or a.size > cap.size))
-                or (y - band.y1 > 0.8 * height and a.block != group[-1].block)
+                or (
+                    y - band.y1 > 0.8 * height
+                    and a.block != group[-1].block
+                    and not PANEL.match(a.text)
+                )
             ):
                 break
             if any(
