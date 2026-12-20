@@ -19,8 +19,9 @@ tests/.live_budget_state.json
 *.key
 /secrets/
 
-# Orchestration temp specs
+# Orchestration temp specs & portable build output
 .orca-specs/
+/dist/
 
 # Logs & Temp
 *.log
