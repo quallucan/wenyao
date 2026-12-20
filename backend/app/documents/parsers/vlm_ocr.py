@@ -4,7 +4,9 @@ import asyncio
 import json
 import re
 from base64 import b64encode
+from collections import defaultdict
 from hashlib import sha256
+from itertools import groupby
 from uuid import uuid4
 
 from app.core.errors import AppError
@@ -22,7 +24,9 @@ DEFAULT_LIMITS = Limits()
 PROMPTS = {
     "vlm": (
         "请将本页科研论文图像精确转录为结构化 Markdown。忠实保留所有标题层级、正文段落（按正确多栏阅读顺序）、"
-        "Markdown 表格、以及行内 $...$ 与块级 $$...$$ LaTeX 数学公式。忽略页眉、页脚与页码。"
+        "Markdown 表格、以及行内 $...$ 与块级 $$...$$ LaTeX 数学公式。忽略顶部和底部的重复页眉、页脚、"
+        "刊名/卷号/日期/页码行、装饰分隔线和期刊栏目横幅（即使在首页，如 Article、Letter、Review、"
+        "Research Article、Report、Brief Communication），保留真正的论文标题。"
         "严禁翻译、解释或包裹外层代码块。必须按以下格式输出四个原样分隔符，空段也保留：\n"
         "<!-- BODY_START -->\n"
         "仅本页连贯正文、章节标题、列表、表格数据和公式。保留正文中的图表引用，"
@@ -35,8 +39,11 @@ PROMPTS = {
     ),
     "ocr": (
         "Convert this academic document page image into clean Markdown with accurate LaTeX math "
-        "($...$ and $$...$$) and GFM tables in reading order. Omit running headers/footers/page "
-        "numbers. Do not translate, comment or wrap in code fences. Always emit all four exact "
+        "($...$ and $$...$$) and GFM tables in reading order. Omit top/bottom running headers "
+        "and footers, journal name/volume/date/page lines, decorative rules and section banners "
+        "or rubrics (Article, Letter, Review, Research Article, Report, Brief Communication), "
+        "even on page one. Keep the paper title. Do not translate, comment or wrap in code fences. "
+        "Always emit all four exact "
         "markers in this order, even for empty sections:\n"
         "<!-- BODY_START -->\n"
         "Only continuous prose, headings, lists, tables and equations. Keep prose references but "
@@ -256,6 +263,41 @@ class PageBuilder(Builder):
                 values = dict(values, content=spans(text))
             super().add(kind, page=self.page, **values)
 
+    def strip_margins(self):
+        from .pdf import is_rubric
+
+        edges = defaultdict(list)
+        drop = set()
+        for page, blocks in groupby(self.blocks, key=lambda b: b["page"]):
+            body = [b for b in blocks if b["kind"] != "caption"]
+            if not body:
+                continue
+            if (
+                page == 1
+                and len(body) >= 2
+                and body[0]["kind"] == body[1]["kind"] == "heading"
+                and is_rubric(inline_text(body[0]["content"]))
+            ):
+                drop.add(body[0]["id"])
+            for edge in (0, -1):
+                block = body[edge]
+                if block["kind"] not in ("heading", "paragraph"):
+                    continue
+                text = inline_text(block["content"]).strip(" #*>\t")
+                if 0 < len(text) <= 80 and "\n" not in text and text[-1] not in ".!?。！？":
+                    key = re.sub(r"\d+", "#", " ".join(text.casefold().split()))
+                    edges[edge, key].append(block["id"])
+        for ids in edges.values():
+            if len(ids) >= 2:
+                drop.update(ids)
+        if drop:
+            # A running H1 can reset the whole section stack. Rebuild paths
+            # but keep original IDs until merge_pages consumes soft wraps.
+            self.blocks = [b for b in self.blocks if b["id"] not in drop]
+            self.stack.clear()
+            for block in self.blocks:
+                block["section_path"] = self.section_path(block["kind"], block)
+
 
 def parse_pages(data):
     from .pdf import merge_pages
@@ -265,6 +307,7 @@ def parse_pages(data):
     b.pages = len(pages)
     for number, text in enumerate(pages, 1):
         b.page_markdown(number, text)
+    b.strip_margins()
     b.blocks = merge_pages(b.blocks, b.soft_wraps)
     return b.finish(data, "pdf")
 

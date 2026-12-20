@@ -21,6 +21,18 @@ RELATION = re.compile(r"(?<!\S)\S{1,30}\s*[=≈≤≥≪≫]\s*\S+")
 PROSE = re.compile(r"[A-Za-z]{4,}|[\u4e00-\u9fff]{2,}")
 
 
+RUBRIC = re.compile(
+    r"articles?|letters?|review(?: article)?|research(?: article)?|reports?|brief communications?|"
+    r"perspectives?|correspondence|matters arising|news & views|(?:short|rapid) communication|"
+    r"original article|technical note|文章|研究论文|综述",
+    re.IGNORECASE,
+)
+
+
+def is_rubric(text):
+    return RUBRIC.fullmatch(" ".join(text.strip(" #*>\t").split())) is not None
+
+
 @dataclass
 class Line:
     box: list
@@ -165,7 +177,7 @@ def heading_candidate(a):
         not a.math
         and not a.content
         and not caption_label(text)
-        and 3 <= len(text) < 180
+        and (3 <= len(text) < 180 or text in ("文章", "综述"))
         and re.search(r"[A-Za-z\u4e00-\u9fff]{2,}", text)
         and (not text.endswith((".", "。", "!", "！", "?", "？")) or NUMBERED.match(text))
     )
@@ -195,6 +207,7 @@ def merge_headings(lines, levels):
                 and pending.size == a.size
                 and len(pending.text) + len(a.text) + 1 < 180
                 and not NUMBERED.match(a.text)
+                and not is_rubric(pending.text)
                 and (pending.block == a.block or 0 < a.box[1] - last_y <= 1.6 * a.size)
                 and a.box[0] < pending.box[2]
                 and pending.box[0] < a.box[2]
@@ -365,6 +378,7 @@ def parse(source, limits):
     b = Builder()
     pages = []
     keys = Counter()
+    sized_keys = Counter()
     sizes = Counter()
     with fitz.open(stream=source, filetype="pdf") as doc:
         if doc.needs_pass or not doc.permissions & fitz.PDF_PERM_COPY:
@@ -413,6 +427,20 @@ def parse(source, limits):
                         bold=all(s["flags"] & fitz.TEXT_FONT_BOLD for s in spans),
                         soft_wrap=raw.endswith("\xad"),
                     )
+                    # MuPDF can isolate a hanging ordinal on the same baseline
+                    # as its citation. Join in stream order before a sub-point
+                    # font offset or the column gutter separates the two.
+                    if (
+                        lines
+                        and lines[-1].block == i
+                        and re.fullmatch(r"\d+\.", lines[-1].text)
+                        and abs(lines[-1].box[1] - box[1]) < 1
+                        and 0 <= box[0] - lines[-1].box[2] < 3 * size
+                        and abs(lines[-1].size - size) <= 1.2
+                    ):
+                        marker = lines.pop()
+                        a.text = text = marker.text + " " + text
+                        a.box = box = list(fitz.Rect(marker.box) | fitz.Rect(box))
                     classify_math(a, spans)
                     if box[3] < 0.08 * h or box[1] > 0.92 * h:
                         a.key = (round(box[1] / h, 2), re.sub(r"\d+", "#", " ".join(text.split())))
@@ -424,6 +452,7 @@ def parse(source, limits):
                     sizes[a.size] += min(100, len(a.text))
             mark_fragments(lines)
             keys.update({a.key for a in lines if a.key})
+            sized_keys.update({(a.key, a.size) for a in lines if a.key})
             if not lines:
                 b.warn(f"第 {p.number + 1} 页没有文本层，请使用 OCR。")
             pages.append((w, lines))
@@ -436,6 +465,17 @@ def parse(source, limits):
         if remaining <= 0:
             body = size
             break
+    # On longer papers the alternating-page threshold also covers headers
+    # meeting the stricter 60% rule. Short papers still require three pages.
+    threshold = max(2, len(pages) * 0.35) if len(pages) >= 4 else 3
+    for page, (_, lines) in enumerate(pages, 1):
+        lines[:] = [
+            a
+            for a in lines
+            if not a.key
+            or keys[a.key] < threshold
+            or (page == 1 and a.key[0] < 0.08 and a.size > body and sized_keys[a.key, a.size] == 1)
+        ]
     heading_sizes = {
         a.size for _, lines in pages for a in lines if a.size > body * 1.13 and heading_candidate(a)
     }
@@ -443,13 +483,17 @@ def parse(source, limits):
     soft_wraps = set()
     for page, (width, lines) in enumerate(pages, 1):
         previous = None
-        visible = [
-            a
-            for a in lines
-            if not a.key or keys[a.key] < max(3, len(pages) * 0.6) or (page == 1 and a.size > body)
-        ]
-        prose, captions = separate_captions(visible, body)
-        for a in merge_headings(reading_order(prose, width), levels):
+        prose, captions = separate_captions(lines, body)
+        ordered = list(merge_headings(reading_order(prose, width), levels))
+        if (
+            page == 1
+            and len(ordered) >= 2
+            and ordered[0].level
+            and ordered[1].level
+            and is_rubric(ordered[0].text)
+        ):
+            ordered.pop(0)
+        for a in ordered:
             loc = {"page": page, "bbox": a.box}
             content = a.content or [inline(a.text)]
             if a.cells:
@@ -470,6 +514,8 @@ def parse(source, limits):
             elif (
                 previous
                 and previous.block == a.block
+                and abs(previous.size - a.size) <= 1.2
+                and not (a.size < body - 1.0 and re.match(r"^\d+\.\s", a.text))
                 and b.blocks[-1]["kind"] == "paragraph"
                 and abs(previous.box[0] - a.box[0]) < width * 0.12
             ):

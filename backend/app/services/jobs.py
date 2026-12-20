@@ -86,7 +86,7 @@ def page_views(ir, chunks):
     carry = None  # Empty string means a known but not yet translated continuation.
     for number in range(1, ir.page_count + 1):
         rows = body[number]
-        text = render.assemble(rows, []).strip()
+        text = render.assemble(rows, [], page_only=True).strip()
         following = None
         if rows and number < ir.page_count:
             last = rows[-1]

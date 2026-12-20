@@ -58,7 +58,9 @@ async def test_scanned_pdf_vision_order_and_bounds(api, app, samples, mode):
         peak = max(peak, running)
         await asyncio.sleep(0.08 if width == min(widths) else 0.01)
         running -= 1
-        text = f"```markdown\n# Page {width}\n\nMath $x_i$.\n```"
+        # Keep the page-order sentinel inside the manuscript, not in the
+        # running-header slot (a repeated "Page <number>" is itself a header).
+        text = f"```markdown\n# Article\n\n# Page {width}\n\nMath $x_i$.\n```"
         return httpx.Response(
             200, json={"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}
         )

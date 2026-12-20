@@ -9,7 +9,7 @@ _PREFIX = (
     r"((?:(?:Extended Data|Supplementary)\s+)?Fig(?:ure)?\.?|Table|图|表)"
     r"[ \t]*(S?\d+[A-Za-z]?)(?![\dA-Za-z])"
 )
-_SUFFIX = r"[*_]{0,3}(?:[ \t]*[.:：。—–-][*_]{0,3}|(?=[ \t]*$|[ \t]+\([A-Za-z]\)))"
+_SUFFIX = r"[*_]{0,3}(?:[ \t]*[.:：。—–|｜│-][*_]{0,3}|(?=[ \t]*$|[ \t]+\([A-Za-z]\)))"
 CAPTION = re.compile(_PREFIX + _SUFFIX, re.IGNORECASE)
 # A distinct captions section also permits an unpunctuated label and title.
 NUMBER = re.compile(_PREFIX + r"[*_]{0,3}(?=\s|$)", re.IGNORECASE)

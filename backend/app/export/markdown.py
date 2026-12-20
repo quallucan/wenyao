@@ -2,6 +2,7 @@ import json
 import re
 
 from app.documents.captions import caption_match
+from app.export.bibliography import consolidate
 
 TAG = re.compile(r"^【[^【】\r\n]{1,128}】[ \t]*(?:\n+)?")
 ISSUES = {"LANGUAGE_UNCERTAIN", "PARSE_UNCERTAIN", "ORIGINAL_PRESERVED", "FORMAT_DEVIATION"}
@@ -69,13 +70,14 @@ class MarkdownAssembler:
                 sep = ""
         return sep + text
 
-    def fragments(self, chunks, *, prefix_only=False):
+    def fragments(self, chunks, *, prefix_only=False, page_only=False):
         """Canonical manuscript order, with original chunk numbers for PDF diagnostics.
 
         SSE fragment() remains in per-chunk publication order. The appendix is
         deferred until a final snapshot so an active prose prefix never moves.
         """
         last = None
+        prose = []
         captions = {}
         for index, c in enumerate(chunks):
             if c["status"] not in ("completed", "preserved"):
@@ -90,9 +92,14 @@ class MarkdownAssembler:
                     text = caption_text(c["translated_markdown"] or "", label)
                     captions.setdefault((label, text), number)
                 continue
-            yield number, self.fragment(c, last)
+            part = self.fragment(c, last)
+            if prefix_only or page_only:
+                yield number, part
+            else:
+                prose.append((number, part))
             last = c
 
+        yield from consolidate(prose)
         if captions:
             prefix = "\n\n" if last else (self.tag + "\n\n" if self.tag else "")
             prefix += "---\n\n## 图表说明\n\n"
@@ -100,8 +107,9 @@ class MarkdownAssembler:
                 yield number, f"{prefix}### {label}\n\n{text}"
                 prefix = "\n\n"
 
-    def assemble(self, chunks, warnings, *, prefix_only=False):
-        out = [part for _, part in self.fragments(chunks, prefix_only=prefix_only)]
+    def assemble(self, chunks, warnings, *, prefix_only=False, page_only=False):
+        fragments = self.fragments(chunks, prefix_only=prefix_only, page_only=page_only)
+        out = [part for _, part in fragments]
         issues = {w["message"] for w in warnings if w["code"] in ISSUES}
         if issues and not prefix_only and out:
             out.append(

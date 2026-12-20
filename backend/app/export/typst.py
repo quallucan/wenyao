@@ -114,8 +114,11 @@ class Transpiler:
             else enumerate((c["translated_markdown"] for c in chunks), 1)
         )
         for number, part in fragments:
-            self.starts.append(line + len(part) - len(part.lstrip("\n")))
-            self.chunk_numbers.append(number)
+            # Consolidation can split a chunk into individual lines and later
+            # revisit it. Record actual ownership changes in manuscript order.
+            if part.strip() and (not self.chunk_numbers or self.chunk_numbers[-1] != number):
+                self.starts.append(line + len(part) - len(part.lstrip("\n")))
+                self.chunk_numbers.append(number)
             line += part.count("\n")
 
     def formula(self, raw, line, display, bad):

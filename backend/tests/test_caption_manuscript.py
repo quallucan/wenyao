@@ -1,4 +1,7 @@
 import json
+import os
+import re
+from pathlib import Path
 
 import pymupdf
 import pytest
@@ -8,7 +11,7 @@ from app.documents.chunking import Budget, chunk
 from app.documents.ir import Builder, inline, markdown
 from app.documents.parsers import Parser
 from app.documents.parsers.vlm_ocr import PROMPTS, parse_pages
-from app.export.markdown import MarkdownAssembler
+from app.export.markdown import MarkdownAssembler, caption_text
 from app.export.typst import Transpiler, TypstExportEngine
 from app.platform.fonts import FontRegistry
 from app.services.jobs import page_views
@@ -182,3 +185,182 @@ async def test_real_typst_caption_section(paths):
     positions = [text.index(item) for item in items]
     assert positions == sorted(positions)
     assert not any(s in text for s in ("图注", "**", ">", "###", "<!--"))
+
+
+@pytest.mark.parametrize("rubric", ["Article", "RESEARCH ARTICLE", "文章", "Brief Communication"])
+def test_first_page_rubric_only_before_title(rubric):
+    ir = parse(f"# {rubric}\n\n# Real Title\n\nBody.", "Second page.")
+    assert markdown(ir.blocks[0]) == "# Real Title"
+    assert all(b.section_path == ["Real Title"] for b in ir.blocks)
+    assert markdown(parse(f"# {rubric}\n\nBody.").blocks[0]) == f"# {rubric}"
+
+
+def test_repeating_margins_do_not_reset_section_paths_or_strip_sentences():
+    ir = parse(
+        page("# Real Title\n\n## Results\n\nAn inter\xad"),
+        page("**Review**\n\nference signal.\n\nRepeated sentence."),
+        page("Something else."),
+        page("> REVIEW\n\nFirst paragraph.\n\nRepeated sentence."),
+    )
+    assert [markdown(b) for b in ir.blocks[2:]] == [
+        "An interference signal.",
+        "Repeated sentence.",
+        "Something else.",
+        "First paragraph.",
+        "Repeated sentence.",
+    ]
+    assert all(b.section_path == ["Real Title", "Results"] for b in ir.blocks[1:])
+
+
+@pytest.mark.parametrize("bar", "|｜│")
+def test_nature_caption_separator(bar):
+    assert caption_text(f"*Fig. 1 {bar} Mobile spins.*", "Fig. 1") == "Mobile spins."
+
+
+def completed_rows(ir):
+    rows = chunk(ir, Budget(full_context=True))
+    for row in rows:
+        row.update(status="completed", translated_markdown=row["source_markdown"])
+    return rows
+
+
+def nature_manuscript():
+    def refs(lo, hi):
+        return "\n".join(
+            f"{n}. Smith et al. Study {n}. Nature 12, 123 (2024)." for n in range(lo, hi)
+        )
+
+    pages = [
+        "# Real Title\n\nThe wavefunctions",
+        "begin to overlap.",
+        "Third page.",
+        "Fourth page.",
+        "The uncertainty is the",
+        "standard deviation obtained through bootstrap resampling.\n\n## 在线内容\n\n"
+        + refs(1, 47),
+        refs(47, 50) + "\n\nPublisher’s note $p$.",
+        (
+            "## 方法\n\n## 数据可用性\n\n数据已公开。\n\n50. Seedhouse et al. Study $x$ (2021).\n"
+            "51. QuTech. Zenodo (2025).\n\n**致谢** $z$。"
+        ),
+    ]
+    transcript = []
+    for n, body in enumerate(pages, 1):
+        header = "# Article\n\n" if n in (1, 2, 4, 6, 8) else ""
+        journal = "Nature | Vol 653 | 14 May 2026"
+        footer = f"{390 + n} | {journal}" if n % 2 == 0 else f"{journal} | {390 + n}"
+        caption = "Fig. 1 | 可移动自旋量子比特 $s$。" if n == 2 else ""
+        transcript.append(page(f"{header}{body}\n\n{footer}", caption))
+    ir = parse(*transcript)
+    return ir, completed_rows(ir)
+
+
+def test_nature_manuscript_only_reorders_final_prose():
+    ir, rows = nature_manuscript()
+    a = MarkdownAssembler(ir, "【英语】")
+    pages = page_views(ir, rows)
+    active = a.assemble(rows, [], prefix_only=True)
+    assert "## 参考文献" not in active and "## 图表说明" not in active
+    assert "## 参考文献" not in pages[5].translated_markdown
+    assert "50. Seedhouse" in pages[7].translated_markdown
+    assert active.index("## 数据可用性") < active.index("50. Seedhouse")
+    body = a.assemble(rows, [])
+    assert [(b.page, b.end_page) for b in ir.blocks if b.end_page] == [(1, 2), (5, 6)]
+    assert "wavefunctions begin to overlap" in body
+    assert (
+        "The uncertainty is the standard deviation obtained through bootstrap resampling." in body
+    )
+    assert not any(s in body for s in ("Article", "# 文章", "Vol 653", "| 可移动"))
+    assert body.startswith("【英语】\n\n# Real Title")
+    refs = body.split("## 参考文献\n\n")[1].split("Publisher’s note")[0]
+    assert list(map(int, re.findall(r"^(\d+)\.\s", refs, re.MULTILINE))) == list(range(1, 52))
+    assert "## 数据可用性\n\n数据已公开。\n\n**致谢**" in body
+    assert body.endswith("## 图表说明\n\n### Fig. 1\n\n可移动自旋量子比特 $s$。\n")
+    assert page_views(ir, rows) == pages
+    assert a.export(body, "paper.pdf", "today") == body.encode()
+
+
+async def test_nature_typst_order_and_formula_provenance(paths):
+    ir, rows = nature_manuscript()
+    body = MarkdownAssembler(ir, None).assemble(rows, [])
+    ast = Transpiler(body, ir, rows)
+    ast.render(set())
+    assert [f.source for f in ast.formulas] == ["x", "p", "z", "s"]
+    for f in ast.formulas:
+        assert f"${f.source}$" in body.splitlines()[f.line - 1]
+        assert f"${f.source}$" in rows[f.chunk - 1]["source_markdown"]
+    fonts = FontRegistry(paths)
+    if not fonts.typst_available:
+        pytest.skip("Provision export tools before running PDF tests")
+    pdf, count = await TypstExportEngine(fonts, paths.workspaces).render(
+        body, "nature.pdf", "【英语】", Style(), ir, rows
+    )
+    assert count == 0
+    with pymupdf.open(stream=pdf, filetype="pdf") as doc:
+        text = "".join("".join(p.get_text().split()) for p in doc)
+    labels = [
+        "参考文献",
+        "49.Smith",
+        "50.Seedhouse",
+        "51.QuTech",
+        "Publisher",
+        "数据可用性",
+        "致谢",
+        "图表说明",
+        "Fig.1",
+        "可移动",
+    ]
+    positions = [text.index(label) for label in labels]
+    assert positions == sorted(positions)
+    assert "Article" not in text and "|" not in text
+
+
+def assemble_prose(text):
+    ir = parse("# Title")
+    rows = completed_rows(ir)
+    rows[0]["translated_markdown"] = text
+    return MarkdownAssembler(ir, "【英语】").assemble(rows, []).removeprefix("【英语】\n\n")
+
+
+def test_strict_citation_runs_and_headings():
+    ordinary = "1. First step.\n2. Second step.\n\n## Methods\n\n3. Third step.\n"
+    assert assemble_prose(ordinary) == ordinary
+    primary = "1. A. Smith. Study\nNature (2023a).\n2. B. Lee. arXiv:123.\n3. C. *Science* 42, 15."
+    fenced = f"```md\n{primary}\n```\n"
+    assert assemble_prose(fenced) == fenced
+    mixed = "1. First step.\n2. Second step.\n3. Last step.\n\n4. Other (2023).\n"
+    assert assemble_prose(mixed) == mixed
+    more = "4. D. Preprint.\n5. E. DOI:10.5/test."
+    end = "6. F. https://example.org/paper"
+    later = f"## Methods\n\n{more}\n\n## Data availability\n\n{end}"
+    assert assemble_prose(f"{primary}\n\n{later}") == (
+        f"## References\n\n{primary}\n{more}\n{end}\n\n## Methods\n\n## Data availability\n"
+    )
+    for heading in ("## References", "**Bibliography**", "参考文献", "### 引用文献"):
+        text = f"{heading}\n\n{primary}\n\n## Methods\n\n{heading}\n\n{more}\n"
+        assert assemble_prose(text) == text
+    for tail in ("4. Fourth step.", "5. Smith (2023).", "4. Smith (2023).\n5. Other step."):
+        text = f"## References\n\n{primary}\n\n## Methods\n\n{tail}\n"
+        assert assemble_prose(text) == text
+
+
+def test_real_nature_pdf():
+    if not os.environ.get("NATURE_PDF"):
+        pytest.skip("Set NATURE_PDF to the local s41586-026-10423-9.pdf fixture")
+    ir, _ = Parser("pdf").parse(Path(os.environ["NATURE_PDF"]).read_bytes())
+    assert ir.page_count == 8
+    assert all(markdown(b).lstrip("# ") != "Article" for b in ir.blocks)
+    assert markdown(ir.blocks[0]).startswith("# Two-qubit")
+    original = [markdown(b) for b in ir.blocks if b.page == 8]
+    index = next(i for i, s in enumerate(original) if s.endswith("Data availability"))
+    assert original[index + 1].startswith("The raw measurement")
+    assert "Seedhouse" not in original[index + 1]
+    assert re.match(r"50\.\s+Seedhouse", original[index + 2])
+    assert re.match(r"51\.\s+QuTech", original[index + 3])
+    rows = completed_rows(ir)
+    body = MarkdownAssembler(ir, "【英语】").assemble(rows, [])
+    refs = body.split("## References\n\n")[1].split("Publisher’s note")[0]
+    assert list(map(int, re.findall(r"^(\d+)\.\s", refs, re.MULTILINE))) == list(range(1, 52))
+    data = body.split("Data availability\n\n")[1].split("Acknowledgements")[0]
+    assert data.strip() == original[index + 1]
+    assert "### Fig. 1\n\nMobile spin qubits" in body

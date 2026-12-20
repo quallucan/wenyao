@@ -199,19 +199,22 @@ class Builder:
     def warn(self, message):
         self.warnings.append({"code": "PARSE_UNCERTAIN", "message": message})
 
-    def add(self, kind, *, page=None, bbox=None, **values):
+    def section_path(self, kind, values):
         if kind == "heading":
             level = values["level"]
             while self.stack and self.stack[-1][0] >= level:
                 self.stack.pop()
             self.stack.append((level, inline_text(values["content"])))
+        return [s for _, s in self.stack]
+
+    def add(self, kind, *, page=None, bbox=None, **values):
         self.blocks.append(
             dict(
                 kind=kind,
                 id=len(self.blocks) + 1,
                 page=page,
                 bbox=bbox,
-                section_path=[s for _, s in self.stack],
+                section_path=self.section_path(kind, values),
                 **values,
             )
         )
