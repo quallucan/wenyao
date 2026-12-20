@@ -12,6 +12,7 @@ final class HistoryState {
     this.filter = const HistoryFilter(),
     this.selected,
     this.error,
+    this.isLoading = false,
   });
   final List<HistoryItem> items;
   final int total;
@@ -20,6 +21,7 @@ final class HistoryState {
   final HistoryFilter filter;
   final HistoryItem? selected;
   final Object? error;
+  final bool isLoading;
   HistoryState copyWith({
     List<HistoryItem>? items,
     int? total,
@@ -28,6 +30,7 @@ final class HistoryState {
     HistoryFilter? filter,
     HistoryItem? selected,
     Object? error = undefined,
+    bool? isLoading,
   }) => HistoryState(
     items: items ?? this.items,
     total: total ?? this.total,
@@ -36,6 +39,7 @@ final class HistoryState {
     filter: filter ?? this.filter,
     selected: selected ?? this.selected,
     error: error == undefined ? this.error : error,
+    isLoading: isLoading ?? this.isLoading,
   );
 }
 
@@ -44,6 +48,7 @@ final class HistoryController extends Notifier<HistoryState> {
   HistoryState build() => const HistoryState();
   ApiClient get _client => ref.read(sessionControllerProvider).client!;
   Future<void> load({TaskType? taskType}) async {
+    state = state.copyWith(isLoading: true);
     try {
       final filter = state.filter.copyWith(
         taskType: taskType ?? state.filter.taskType,
@@ -61,7 +66,18 @@ final class HistoryController extends Notifier<HistoryState> {
       );
     } catch (error) {
       state = state.copyWith(error: error);
+    } finally {
+      state = state.copyWith(isLoading: false);
     }
+  }
+
+  Future<void> refreshIfMatching(TaskType taskType) async {
+    if (state.filter.taskType == taskType) await load();
+  }
+
+  Future<void> selectTask(TaskType taskType) async {
+    state = state.copyWith(offset: 0);
+    await load(taskType: taskType);
   }
 
   Future<void> setFilter(HistoryFilter filter) async {

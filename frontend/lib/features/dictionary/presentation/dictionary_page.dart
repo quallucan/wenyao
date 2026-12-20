@@ -148,16 +148,30 @@ final class _DictionaryPageState extends ConsumerState<DictionaryPage> {
               if (state.error != null) _error(state.error!),
               const SizedBox(height: 16),
               if (result == null || result.kind == DictionaryViewKind.probe)
-                const Card(
+                Card(
                   child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Text('输入单词后由配置的 LLM 生成 A1/A2 词典内容。'),
+                    padding: const EdgeInsets.all(32),
+                    child: state.active
+                        ? const Row(
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              SizedBox(width: 12),
+                              Expanded(child: Text('正在查询并整理词典卡片…')),
+                            ],
+                          )
+                        : const Text('输入单词后由配置的 LLM 生成 A1/A2 词典内容。'),
                   ),
                 ),
               if (result?.kind == DictionaryViewKind.a1Partial)
-                A1DictionaryCard(result: result!),
+                A1DictionaryCard(result: result!, isStreaming: state.active),
               if (result?.kind == DictionaryViewKind.a2Partial)
-                A2DictionaryCards(result: result!),
+                A2DictionaryCards(result: result!, isStreaming: state.active),
               if (result?.kind == DictionaryViewKind.markdownFallback)
                 AcademicMarkdownRenderer(source: result!.authoritativeText),
               if (result != null) ...[

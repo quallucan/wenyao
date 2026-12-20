@@ -11,6 +11,16 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+const academicPromptSummary =
+    '面向物理学与人工智能科研文献，准确保留术语、公式、符号与专业缩写，采用严谨、简洁、符合学术规范的目标语言表达。';
+const generalPromptSummary = '在准确保留原意的基础上采用自然流畅的目标语言表达，兼顾上下文连贯性与可读性。';
+const physicsAiPromptTemplate = '''你是一名物理学与人工智能领域的专业学术译者。请在完整理解上下文后翻译，并遵守：
+1. 准确保留科学概念、公式、变量、单位、引用、代码与专业缩写，不臆造事实。
+2. 采用目标语言科研文献的规范术语与简洁句式，保持全篇术语一致、指代清晰、逻辑连贯。
+3. 保留原文 Markdown 标题、列表、表格、链接与数学环境结构，不增删章节。
+4. 对歧义或不确定术语选择最符合上下文的译法；确有必要时在末尾简短说明。
+5. 仅输出符合要求的译文，不解释翻译过程，不添加与原文无关的内容。''';
+
 final class TranslationSettingsPanel extends ConsumerStatefulWidget {
   const TranslationSettingsPanel({super.key});
   @override
@@ -24,6 +34,7 @@ final class _TranslationSettingsPanelState
   late final TextEditingController _concurrency;
   late final TextEditingController _chunks;
   late final TextEditingController _retries;
+  bool _editingPrompt = false;
   @override
   void initState() {
     super.initState();
@@ -40,6 +51,195 @@ final class _TranslationSettingsPanelState
     super.dispose();
   }
 
+  String _activePrompt(SettingsDto settings) =>
+      switch (settings.translationMode) {
+        TranslationMode.academic_research => academicPromptSummary,
+        TranslationMode.general => generalPromptSummary,
+        TranslationMode.custom => settings.customPrompt,
+      };
+
+  Future<void> _openCustomPrompt() async {
+    final settings = ref.read(settingsControllerProvider).settings;
+    final controller = TextEditingController(
+      text: settings.translationMode == TranslationMode.custom
+          ? settings.customPrompt
+          : _activePrompt(settings),
+    );
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('用户自定义提示词'),
+        content: SizedBox(
+          width: 640,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '物理 / AI 学术翻译参考模板',
+                          style: Theme.of(dialogContext).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          physicsAiPromptTemplate,
+                          maxLines: 7,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            key: const Key('fill-reference-prompt'),
+                            onPressed: () {
+                              controller.text = physicsAiPromptTemplate;
+                              controller.selection = TextSelection.collapsed(
+                                offset: controller.text.length,
+                              );
+                            },
+                            icon: const Icon(Icons.content_copy_outlined),
+                            label: const Text('填入参考模板'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                TextField(
+                  key: const Key('custom-prompt-dialog-editor'),
+                  controller: controller,
+                  minLines: 8,
+                  maxLines: 14,
+                  maxLength: 8000,
+                  decoration: const InputDecoration(
+                    labelText: '附加提示词',
+                    alignLabelWithHint: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('custom-prompt-dialog-save'),
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null || !mounted) return;
+    ref
+        .read(settingsControllerProvider.notifier)
+        .updateDraft(
+          settings.copyWith(
+            translationMode: TranslationMode.custom,
+            customPrompt: saved,
+          ),
+        );
+    await ref.read(settingsControllerProvider.notifier).save();
+  }
+
+  Widget _activePromptCard(SettingsDto settings) {
+    final prompt = _activePrompt(settings);
+    return Card(
+      key: const Key('active-prompt-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('当前已选提示词', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            if (_editingPrompt)
+              TextField(
+                key: const Key('active-prompt-editor'),
+                controller: _prompt,
+                minLines: 5,
+                maxLines: 10,
+                maxLength: 8000,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  alignLabelWithHint: true,
+                ),
+              )
+            else
+              SelectableText(
+                prompt.isEmpty ? '尚未设置自定义提示词，请点击“编辑”开始撰写。' : prompt,
+              ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (_editingPrompt) ...[
+                  TextButton(
+                    onPressed: () => setState(() => _editingPrompt = false),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const Key('active-prompt-save'),
+                    onPressed: _saveActivePrompt,
+                    child: const Text('保存'),
+                  ),
+                ] else
+                  OutlinedButton.icon(
+                    key: const Key('active-prompt-edit'),
+                    onPressed: () => _editActivePrompt(settings),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('编辑'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _editActivePrompt(SettingsDto settings) {
+    final prompt = _activePrompt(settings);
+    setState(() {
+      _prompt.text = prompt;
+      _editingPrompt = true;
+    });
+    ref
+        .read(settingsControllerProvider.notifier)
+        .updateDraft(
+          settings.copyWith(
+            translationMode: TranslationMode.custom,
+            customPrompt: prompt,
+          ),
+        );
+  }
+
+  Future<void> _saveActivePrompt() async {
+    ref
+        .read(settingsControllerProvider.notifier)
+        .updateDraft(
+          ref
+              .read(settingsControllerProvider)
+              .settings
+              .copyWith(
+                translationMode: TranslationMode.custom,
+                customPrompt: _prompt.text,
+              ),
+        );
+    setState(() => _editingPrompt = false);
+    await ref.read(settingsControllerProvider.notifier).save();
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider).settings;
@@ -48,30 +248,54 @@ final class _TranslationSettingsPanelState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('翻译模式与术语', style: Theme.of(context).textTheme.titleLarge),
-          DropdownButtonFormField<TranslationMode>(
-            value: settings.translationMode,
-            decoration: const InputDecoration(labelText: '翻译模式'),
-            items: TranslationMode.values
-                .map((v) => DropdownMenuItem(value: v, child: Text(v.name)))
-                .toList(),
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(translationMode: v)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<TranslationMode>(
+                  value: settings.translationMode,
+                  decoration: const InputDecoration(labelText: '翻译模式'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: TranslationMode.academic_research,
+                      child: Text('学术科研（物理 / AI 标准）'),
+                    ),
+                    DropdownMenuItem(
+                      value: TranslationMode.general,
+                      child: Text('通用流畅'),
+                    ),
+                    DropdownMenuItem(
+                      value: TranslationMode.custom,
+                      child: Text('用户自定义'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() => _editingPrompt = false);
+                    ref
+                        .read(settingsControllerProvider.notifier)
+                        .updateDraft(settings.copyWith(translationMode: v));
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                key: const Key('custom-prompt-open'),
+                onPressed: _openCustomPrompt,
+                icon: const Icon(Icons.tune),
+                label: const Text('用户自定义提示词'),
+              ),
+            ],
           ),
-          TextField(
-            controller: _prompt,
-            maxLines: 4,
-            maxLength: 8000,
-            decoration: const InputDecoration(
-              labelText: 'custom_prompt（仅 custom 附加）',
-            ),
-          ),
+          const SizedBox(height: 12),
+          _activePromptCard(settings),
           DropdownButtonFormField<Strictness>(
             value: settings.strictness,
             decoration: const InputDecoration(labelText: '输出严格度'),
-            items: Strictness.values
-                .map((v) => DropdownMenuItem(value: v, child: Text(v.name)))
-                .toList(),
+            items: const [
+              DropdownMenuItem(value: Strictness.strict, child: Text('严格遵循模板')),
+              DropdownMenuItem(value: Strictness.balanced, child: Text('均衡容错')),
+            ],
             onChanged: (v) => ref
                 .read(settingsControllerProvider.notifier)
                 .updateDraft(settings.copyWith(strictness: v)),
@@ -84,9 +308,7 @@ final class _TranslationSettingsPanelState
                 child: TextField(
                   controller: _concurrency,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'doc_concurrency 1–5',
-                  ),
+                  decoration: const InputDecoration(labelText: '文档并发数（1–5）'),
                 ),
               ),
               SizedBox(
@@ -95,7 +317,7 @@ final class _TranslationSettingsPanelState
                   controller: _chunks,
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(
-                    labelText: 'chunk_tokens 256–8192',
+                    labelText: '常规分块上限（Token，256–8192）',
                   ),
                 ),
               ),
@@ -104,9 +326,7 @@ final class _TranslationSettingsPanelState
                 child: TextField(
                   controller: _retries,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'max_retries 0–8',
-                  ),
+                  decoration: const InputDecoration(labelText: '限流最大重试次数（0–8）'),
                 ),
               ),
             ],
@@ -138,7 +358,6 @@ final class _TranslationSettingsPanelState
                   .read(settingsControllerProvider.notifier)
                   .updateDraft(
                     settings.copyWith(
-                      customPrompt: _prompt.text,
                       docConcurrency: concurrency,
                       chunkTokens: chunks,
                       maxRetries: retries,

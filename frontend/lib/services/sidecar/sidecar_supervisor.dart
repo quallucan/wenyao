@@ -218,14 +218,21 @@ final class SidecarSupervisor {
       await _shutdown(
         session.baseUri,
         session.token,
-      ).timeout(_remaining(stopwatch, const Duration(seconds: 3)));
+      ).timeout(_remaining(stopwatch, const Duration(milliseconds: 1500)));
       await process.exitCode.timeout(
-        _remaining(stopwatch, const Duration(seconds: 3)),
+        _remaining(stopwatch, const Duration(milliseconds: 2500)),
       );
     } on Object {
       await backend.killTree(process);
     } finally {
-      await process.stdin.close();
+      try {
+        await process.stdin.close().timeout(
+          const Duration(milliseconds: 200),
+          onTimeout: () {},
+        );
+      } on Object {
+        // A closed or stalled Windows pipe must never block application exit.
+      }
       if (identical(process, _process)) {
         _process = null;
         _session = null;

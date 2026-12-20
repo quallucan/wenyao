@@ -25,14 +25,7 @@ final class _SettingsPageState extends ConsumerState<SettingsPage> {
     'runtime',
     'config',
   ];
-  static const labels = [
-    '模型提供商',
-    '场景模型路由',
-    '翻译与术语',
-    '界面与排版',
-    '运行与隐私',
-    '导入 / 导出',
-  ];
+  static const labels = ['模型提供商', '默认模型', '翻译', '界面', '运行', '配置'];
   late int _index = _sectionIndex(widget.section);
   VoidCallback? _unregister;
   VoidCallback? _renameUnregister;
@@ -86,6 +79,13 @@ final class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final status = ref.watch(settingsControllerProvider).status;
+    final statusLabel = switch (status) {
+      EditStatus.idle => '已同步',
+      EditStatus.dirty => '有未保存修改',
+      EditStatus.saving => '保存中…',
+      EditStatus.saved => '已保存',
+      EditStatus.error => '保存失败',
+    };
     final panel = switch (_index) {
       0 => const ProvidersPanel(),
       1 => const ScenarioRoutesPanel(),
@@ -108,7 +108,7 @@ final class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               if (status == EditStatus.saving)
                 const CircularProgressIndicator(),
-              Text(status.name),
+              Text(statusLabel),
             ],
           ),
         ),
@@ -132,11 +132,11 @@ final class _SettingsPageState extends ConsumerState<SettingsPage> {
                     destinations: const [
                       NavigationRailDestination(
                         icon: Icon(Icons.cloud),
-                        label: Text('Provider'),
+                        label: Text('模型提供商'),
                       ),
                       NavigationRailDestination(
                         icon: Icon(Icons.alt_route),
-                        label: Text('路由'),
+                        label: Text('默认模型'),
                       ),
                       NavigationRailDestination(
                         icon: Icon(Icons.translate),
@@ -159,13 +159,19 @@ final class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               );
               return Row(
+                key: const Key('settings-layout-row'),
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(width: narrow ? 72 : 208, child: navigation),
                   const VerticalDivider(width: 1),
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(20),
-                      child: panel,
+                      child: Align(
+                        key: const Key('settings-panel-align'),
+                        alignment: Alignment.topLeft,
+                        child: panel,
+                      ),
                     ),
                   ),
                 ],

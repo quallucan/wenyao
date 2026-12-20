@@ -49,6 +49,7 @@ final class AppShell extends ConsumerStatefulWidget {
 final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   bool _drawerOpen = true;
   bool _desktopEnabled = false;
+  bool _closing = false;
   VoidCallback? _unregister;
   @override
   void initState() {
@@ -90,7 +91,7 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   @override
   void onWindowClose() => unawaited(_handleClose());
   Future<void> _handleClose() async {
-    if (!mounted) return;
+    if (!mounted || _closing) return;
     final active = ref.read(operationTrackerProvider).active;
     final close = active
         ? await showDialog<bool>(
@@ -112,7 +113,25 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
           )
         : true;
     if (close == true) {
-      await ref.read(sessionControllerProvider.notifier).shutdown();
+      _closing = true;
+      try {
+        await windowManager.hide();
+      } on Object {
+        // Continue teardown even if the native window is already unavailable.
+      }
+      try {
+        await ref
+            .read(sessionControllerProvider.notifier)
+            .shutdown()
+            .timeout(const Duration(seconds: 3));
+      } on Object {
+        // The process backend has a bounded kill fallback; exit must not stall.
+      }
+      try {
+        await windowManager.setPreventClose(false);
+      } on Object {
+        // destroy is still required when preventClose cannot be updated.
+      }
       await windowManager.destroy();
     }
   }
@@ -277,6 +296,27 @@ final class TopStatusBar extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (task != null) ...[
+                const SizedBox(width: 12),
+                Tooltip(
+                  message: '关闭：更快响应；开启：更强推理与准确度',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.psychology_outlined, size: 18),
+                      const SizedBox(width: 4),
+                      const Text('深度思考'),
+                      Switch(
+                        key: const Key('thinking-switch'),
+                        value: session.thinkingEnabled,
+                        onChanged: ref
+                            .read(sessionControllerProvider.notifier)
+                            .setThinkingEnabled,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(width: 12),
               PrivacyRouteBadge(route: privacy),
               const SizedBox(width: 12),

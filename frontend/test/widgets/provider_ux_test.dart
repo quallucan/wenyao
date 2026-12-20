@@ -45,7 +45,7 @@ void main() {
   });
 
   test('adapter labels are friendly without changing wire values', () {
-    expect(adapterDisplayLabel(AdapterType.openai_compatible), 'OpenAI兼容');
+    expect(adapterDisplayLabel(AdapterType.openai_compatible), 'OpenAI 兼容');
     expect(adapterDisplayLabel(AdapterType.anthropic), 'Anthropic');
     expect(adapterDisplayLabel(AdapterType.gemini), 'Google Gemini');
     expect(AdapterType.openai_compatible.name, 'openai_compatible');
@@ -65,7 +65,7 @@ void main() {
       );
       await _openCustomProvider(tester);
 
-      expect(find.text('OpenAI兼容'), findsOneWidget);
+      expect(find.text('OpenAI 兼容'), findsOneWidget);
       expect(find.text('本地模型'), findsOneWidget);
       expect(find.text('保存'), findsOneWidget);
       expect(find.text('先保存'), findsNothing);
@@ -92,9 +92,13 @@ void main() {
         of: find.byType(AlertDialog).last,
         matching: find.byType(TextField),
       );
-      expect(fields, findsNWidgets(2));
+      expect(fields, findsNWidgets(4));
       expect(find.text('调用模型 ID'), findsOneWidget);
       expect(find.text('显示模型名'), findsOneWidget);
+      expect(find.text('上下文窗口'), findsOneWidget);
+      expect(find.text('最大输出 Token'), findsOneWidget);
+      expect(tester.widget<TextField>(fields.at(2)).controller!.text, '128000');
+      expect(tester.widget<TextField>(fields.at(3)).controller!.text, '16384');
       await tester.enterText(fields.at(0), 'gpt-4o-mini');
       await tester.enterText(fields.at(1), '快速科研模型');
       await tester.tap(find.text('确定'));

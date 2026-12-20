@@ -86,6 +86,60 @@ final class CrashBackend implements SidecarProcessBackend {
 }
 
 void main() {
+  test('shutdown force-closes ApiClient before supervisor shutdown', () async {
+    final temp = Directory.systemTemp.createTempSync('session-shutdown-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final events = <String>[];
+    final api = MockApiClient();
+    when(() => api.health()).thenAnswer((_) async => testHealth);
+    when(() => api.systemInfo()).thenAnswer((_) async => testInfo);
+    when(() => api.settings()).thenAnswer((_) async => const SettingsDto());
+    when(() => api.listProviders()).thenAnswer((_) async => []);
+    when(() => api.languageCatalog()).thenAnswer((_) async => testCatalog);
+    when(() => api.listDocuments(limit: 100)).thenAnswer(
+      (_) async => PageResponse(
+        items: const [],
+        total: 0,
+        offset: 0,
+        limit: 100,
+        itemToJson: (v) => v.toJson(),
+      ),
+    );
+    when(() => api.close()).thenAnswer((_) async {
+      events.add('client.close');
+    });
+    final dependencies = SessionDependencies(
+      bootstrapStore: ClientBootstrapStore(File('${temp.path}/client.json')),
+      secretStore: MemorySecretStore(),
+      supervisorFactory: (_, _) {
+        final backend = CrashBackend();
+        return SidecarSupervisor(
+          backend: backend,
+          executable: 'backend',
+          autoRestart: false,
+          healthCheck: (_, _) async => testHealth,
+          shutdown: (_, _) async {
+            events.add('supervisor.shutdown');
+            backend.processes.last.exit.complete(0);
+          },
+        );
+      },
+      clientFactory: ({required context}) => api,
+      sidecarBinaryResolver: () => const SidecarBinary('backend', []),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(
+          () => SessionController(dependencies: dependencies),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(sessionControllerProvider.notifier).bootstrap();
+    await container.read(sessionControllerProvider.notifier).shutdown();
+    expect(events, ['client.close', 'supervisor.shutdown']);
+  });
+
   test('remote degraded bootstrap preserves Markdown, disables PDF, and never spawns Sidecar', () async {
     final temp = Directory.systemTemp.createTempSync('session-test-');
     addTearDown(() => temp.deleteSync(recursive: true));

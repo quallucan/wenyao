@@ -112,6 +112,22 @@ void main() {
     expect(reducer.state.lastSequence, 1);
   });
 
+  test('whole document output publishes only settled chunks, never deltas', () {
+    final reducer = DocumentSlotReducer(docId: doc, runId: run);
+    reducer.applyChunkStatus(status(0, 1, BlockState.running));
+    reducer.applyDelta(delta(0, 2, '# 第一部分\n\n正在'));
+    expect(reducer.state.wholeTranslatedMarkdown, isEmpty);
+    reducer.applyDelta(delta(0, 3, '# 第一部分\n\n正在'));
+    reducer.applyChunkStatus(status(0, 4, BlockState.completed));
+    expect(reducer.state.wholeTranslatedMarkdown, '# 第一部分\n\n正在# 第一部分\n\n正在');
+    final settled = reducer.state.wholeTranslatedMarkdown;
+    reducer.applyDelta(delta(0, 5, '迟到的增量'));
+    expect(reducer.state.wholeTranslatedMarkdown, settled);
+    reducer.applyDone(done(6, '【中文】\n\n# 权威全文'));
+    expect(reducer.state.wholeTranslatedMarkdown, '【中文】\n\n# 权威全文');
+    expect(reducer.state.finalText, '【中文】\n\n# 权威全文');
+  });
+
   test('Done final_text is authoritative', () {
     final reducer = DocumentSlotReducer(docId: doc, runId: run);
     reducer.applyDelta(delta(0, 1, 'preview'));

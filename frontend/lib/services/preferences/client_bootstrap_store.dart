@@ -12,6 +12,7 @@ final class ClientBootstrap {
     this.windowGeometry,
     this.lastRoutes = const {},
     this.modelDisplayNames = const {},
+    this.thinkingEnabled = false,
   });
   final BackendModePreference mode;
   final String? remoteUrl;
@@ -20,6 +21,7 @@ final class ClientBootstrap {
   final WindowGeometry? windowGeometry;
   final Map<TaskType, Route> lastRoutes;
   final Map<String, String> modelDisplayNames;
+  final bool thinkingEnabled;
 
   factory ClientBootstrap.fromJson(Json json) {
     checkKeys(
@@ -33,6 +35,7 @@ final class ClientBootstrap {
         'window',
         'last_routes',
         'model_display_names',
+        'thinking_enabled',
       },
     );
     return ClientBootstrap(
@@ -50,6 +53,9 @@ final class ClientBootstrap {
           ? const {}
           : jsonMap(json['model_display_names'])
                 .map((key, value) => MapEntry(key, stringValue(value))),
+      thinkingEnabled: json['thinking_enabled'] == null
+          ? false
+          : boolValue(json['thinking_enabled']),
     );
   }
   Json toJson() => {
@@ -63,6 +69,7 @@ final class ClientBootstrap {
         entry.key.name: entry.value.toJson(),
     },
     'model_display_names': modelDisplayNames,
+    'thinking_enabled': thinkingEnabled,
   };
 
   ClientBootstrap copyWith({
@@ -73,6 +80,7 @@ final class ClientBootstrap {
     WindowGeometry? windowGeometry,
     Map<TaskType, Route>? lastRoutes,
     Map<String, String>? modelDisplayNames,
+    bool? thinkingEnabled,
   }) => ClientBootstrap(
     mode: mode ?? this.mode,
     remoteUrl: remoteUrl ?? this.remoteUrl,
@@ -81,6 +89,7 @@ final class ClientBootstrap {
     windowGeometry: windowGeometry ?? this.windowGeometry,
     lastRoutes: lastRoutes ?? this.lastRoutes,
     modelDisplayNames: modelDisplayNames ?? this.modelDisplayNames,
+    thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
   );
 
   static Map<TaskType, Route> _lastRoutesFromJson(Object? value) {

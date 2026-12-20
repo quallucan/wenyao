@@ -419,5 +419,5 @@ class ApiClient {
     return intValue(json['deleted']);
   }
 
-  Future<void> close() async => dio.close();
+  Future<void> close() async => dio.close(force: true);
 }
