@@ -6,7 +6,7 @@ from app.api.sse import SSEHub
 from app.language.registry import LanguageDetectorRegistry
 from app.llm.gateway import Gateway
 from app.llm.limits import Limits
-from app.llm.transport import HttpPool
+from app.llm.pool import HttpPool
 from app.platform.fonts import FontRegistry
 from app.platform.network import resolve
 from app.platform.paths import PlatformPaths
@@ -58,6 +58,7 @@ class Container:
             self.preferences, self.gateway, self.detectors, self.catalog, self.clock
         )
         self.jobs = Jobs(self)
+        self.verification = None
         self.maintenance = None
         self.watcher = None
 
@@ -72,14 +73,25 @@ class Container:
                 await self.preferences.expire()
                 await self.jobs.cleanup()
 
+    async def verify_exports(self):
+        if self.config.mode == "sidecar":
+            await self.ready.wait()
+        await self.fonts.verify_export_integrity()
+
     async def start(self):
         await self.db.start()
         await self.preferences.bootstrap()
         await self.jobs.cleanup()
         self.watcher = asyncio.create_task(self.watch_shutdown())
         self.maintenance = asyncio.create_task(self.maintain())
+        self.ready = asyncio.Event()  # Bound to this lifespan's event loop only.
+        self.verification = asyncio.create_task(self.verify_exports())
 
     async def close(self):
+        if self.verification:
+            self.verification.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.verification
         if self.maintenance:
             self.maintenance.cancel()
             with suppress(asyncio.CancelledError):

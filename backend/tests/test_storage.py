@@ -49,6 +49,28 @@ async def test_schema_and_lock(paths):
         await db.close()
 
 
+async def test_current_schema_skips_alembic(paths, monkeypatch):
+    from alembic.script import ScriptDirectory
+
+    assert (
+        ScriptDirectory.from_config(engine._config(None)).get_current_head() == engine.SCHEMA_HEAD
+    )
+    db = Database(paths.db)
+    await db.start()
+    await db.close()
+    assert engine._current(paths.db)
+    monkeypatch.setattr(engine, "_pending", lambda _: pytest.fail("unexpected Alembic check"))
+    await db.start()
+    await db.close()
+    with closing(sqlite3.connect(paths.db)) as conn:
+        conn.execute("DROP TABLE providers")
+        with pytest.raises(RuntimeError, match="STRICT"):
+            await db.start()
+        conn.execute("UPDATE alembic_version SET version_num='older'")
+        conn.commit()
+    assert not engine._current(paths.db)
+
+
 async def test_failed_migration_restores_online_backup(paths, monkeypatch):
     with closing(sqlite3.connect(paths.db)) as conn:
         conn.execute("CREATE TABLE saved(value TEXT)")
@@ -62,7 +84,7 @@ async def test_failed_migration_restores_online_backup(paths, monkeypatch):
         raise RuntimeError("simulated upgrade failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr(engine.command, "upgrade", broken)
+        patch.setattr("alembic.command.upgrade", broken)
         with pytest.raises(RuntimeError, match="simulated"):
             await Database(paths.db).start()
     with closing(sqlite3.connect(paths.db)) as conn:

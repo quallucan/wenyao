@@ -176,6 +176,7 @@ class Server(uvicorn.Server):
         await super().startup(sockets=sockets)
         if self.started and self.runtime.mode == "sidecar" and not self.latch.is_set():
             ready(self.runtime, pid=self.reported_pid)
+            self.config.app.state.container.ready.set()
 
     async def main_loop(self):
         await self.latch.wait()
