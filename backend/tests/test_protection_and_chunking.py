@@ -2,7 +2,8 @@ import pytest
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
-from app.documents.chunking import Budget, chains, chunk, context, memory
+from app.documents.chunking import Budget, chains, chunk, context, memory, visible_text
+from app.documents.ir import markdown
 from app.documents.parsers import Parser
 from app.documents.protection import protect
 from app.export.markdown import MarkdownAssembler
@@ -43,6 +44,84 @@ def test_collision_and_cells():
     moved = table.masked.replace("[[MATH_INLINE_001]]", "").replace("test", "[[MATH_INLINE_001]]")
     assert table.restore(moved) is None
     assert table.restore(table.masked.replace("test", "x|y")) is None
+
+
+def test_table_rows_are_readable_but_structurally_immutable():
+    source = "| Phase | Order Parameter |\n| --- | --- |\n| Ferromagnetic | Magnetization |"
+    ir, _ = Parser("markdown").parse(source.encode())
+    table = protect(ir, chunk(ir)[0]["block_refs_json"])
+    assert markdown(ir.blocks[0]) == table.source == source
+    assert table.masked == (
+        "[[CELL_001]]Phase[[CELL_002]]Order Parameter[[CELL_003]]\n"
+        "[[CELL_004]]\n"
+        "[[CELL_005]]Ferromagnetic[[CELL_006]]Magnetization[[CELL_007]]"
+    )
+    assert [e["raw"] for e in table.mapping] == [
+        "| ",
+        " | ",
+        " |",
+        "| --- | --- |",
+        "| ",
+        " | ",
+        " |",
+    ]
+    assert table.restore(table.masked) == source
+    legacy = [e.copy() for e in table.mapping]
+    legacy[3]["raw"] = "\n| --- | --- |"
+    legacy[4]["raw"] = "\n| "
+    assert table.matches_mapping(legacy)
+    legacy[4]["raw"] = "\n| extra"
+    assert not table.matches_mapping(legacy)
+    translated = (
+        "[[CELL_001]] 相 [[CELL_002]] 序参量 [[CELL_003]]\n"
+        "[[CELL_004]]\n"
+        "[[CELL_005]] 铁磁相 [[CELL_006]] 磁化强度 [[CELL_007]]"
+    )
+    assert table.restore(translated) == "| 相 | 序参量 |\n| --- | --- |\n| 铁磁相 | 磁化强度 |"
+    for bad in (
+        translated.replace("[[CELL_002]]", ""),
+        translated.replace("CELL_002", "CELL_099"),
+        translated.replace("CELL_002", "CELL_001"),
+        translated.translate(str.maketrans("26", "62")),
+        translated.replace("铁磁相", "铁|磁相"),
+        translated.replace("[[CELL_004]]", "[[CELL_004]]extra"),
+        translated.replace("\n[[CELL_005]]", "\nextra[[CELL_005]]"),
+        translated.replace("[[CELL_003]]\n", "[[CELL_003]]"),
+        translated.replace("[[CELL_003]]\n", "\n[[CELL_003]]"),
+        "extra" + translated,
+        translated + "extra",
+    ):
+        assert table.restore(bad) is None
+
+
+def test_document_inline_reordering_is_line_local_and_lossless():
+    ir, _ = Parser("markdown").parse(
+        b"# Energy\n\n$E_1$ at 300 K [1]\nSee `code` and https://example.org"
+    )
+    p = protect(ir, chunk(ir)[0]["block_refs_json"])
+    math, ref, code, url = p.ids
+    translated = f"# 能量\n\n据{ref}，在 300 K 下，{math}\n参见 {url} 与 {code}"
+    assert (
+        p.restore(translated)
+        == "# 能量\n\n据[1]，在 300 K 下，$E_1$\n参见 https://example.org 与 `code`"
+    )
+    prose = visible_text(
+        {
+            "status": "completed",
+            "translated_markdown": p.restore(translated),
+            "protected_placeholders_json": p.mapping,
+        }
+    )
+    assert "参见" in prose and not any(e["raw"] in prose for e in p.mapping)
+    for bad in (
+        translated.replace(math, ""),
+        translated.replace(ref, math),
+        translated + "[[REF_999]]",
+        translated + "[[fabricated]]",
+        translated.replace(math, "").replace(url, math + url),
+        translated.replace("# 能量", "## 能量"),
+    ):
+        assert p.restore(bad) is None
 
 
 def test_protected_and_overflow():
@@ -87,7 +166,10 @@ def test_virtual_header_and_assembly():
     chunks = chunk(ir, Budget(chunk_tokens=40))
     assert len(chunks) == 3
     for c in chunks:
-        c.update(status="completed", translated_markdown=c["source_markdown"])
+        p = protect(ir, c["block_refs_json"])
+        assert len(p.masked.split("\n")) == 3
+        assert p.restore(p.masked) == c["source_markdown"]
+        c.update(status="completed", translated_markdown=p.restore(p.masked))
         assert c["source_markdown"].startswith("| A | B |")
     a = MarkdownAssembler(ir, "【英语】")
     assert a.assemble(chunks, []) == "【英语】\n\n" + source + "\n"

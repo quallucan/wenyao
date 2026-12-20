@@ -253,13 +253,16 @@ def segments(b):
     """One canonical serializer; protection and Unicode offsets share this traversal."""
     if isinstance(b, Table):
         for i, row in enumerate(b.grid()):
-            yield ("\n" if i else "") + "| ", "CELL", f"{i}:open"
+            if i:
+                yield "\n", None, f"{i}:break"
+            yield "| ", "CELL", f"{i}:open"
             for j, cell in enumerate(row):
                 if cell:
                     yield from inlines(cell.content, f"{i}:{j}", True)
                 yield " |" if j == b.columns - 1 else " | ", "CELL", f"{i}:{j}"
             if not i:
-                yield "\n|" + " --- |" * b.columns, "CELL", "separator"
+                yield "\n", None, "separator"
+                yield "|" + " --- |" * b.columns, "CELL", "separator"
     elif isinstance(b, List):
         for i, item in enumerate(b.items):
             yield (
