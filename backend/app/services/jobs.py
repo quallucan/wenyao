@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import shutil
 import time
 from collections import Counter, defaultdict
@@ -11,13 +12,21 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from app.api.schemas.common import Error, Route
-from app.api.schemas.documents import Chunk, Retry, Start, Summary
+from app.api.schemas.documents import (
+    Chunk,
+    DocumentPageView,
+    FigureCaptionView,
+    Retry,
+    Start,
+    Summary,
+)
 from app.api.schemas.preferences import Profile
 from app.api.sse import parse_cursor
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.documents.chunking import Budget, chunk, estimate
 from app.documents.ir import DocumentIR, markdown
+from app.documents.pages import page_png, remove_workspace, store_source
 from app.documents.parsers import identify, parse_isolated
 from app.documents.parsers.vlm_ocr import parse_pdf_via_vlm_or_ocr
 from app.export.markdown import MarkdownAssembler
@@ -45,9 +54,64 @@ def assembler(ir, d):
     return MarkdownAssembler(ir, f"【{label}】" if label else None)
 
 
+def page_views(ir, chunks):
+    if ir.format != "pdf" or not ir.page_count:
+        return []
+    pages = []
+    figures = defaultdict(list)
+    body = defaultdict(list)
+    captions = {}
+    render = MarkdownAssembler(ir, None)
+    for row in chunks:
+        refs = row["block_refs_json"]
+        first = ir.blocks[refs[0]["block_id"] - 1]
+        if len(refs) == 1 and first.kind == "caption":
+            captions[first.id] = row
+        else:
+            body[first.page].append(row)
+    for block in ir.blocks:
+        if block.id not in captions or not block.page:
+            continue
+        row = captions[block.id]
+        figures[block.page].append(
+            FigureCaptionView(
+                label=render.labels[block.id],
+                page=block.page,
+                chunk_index=row["chunk_index"],
+                source_markdown=row["source_markdown"],
+                translated_markdown=row["translated_markdown"],
+                status=row["status"],
+            )
+        )
+    carry = None  # Empty string means a known but not yet translated continuation.
+    for number in range(1, ir.page_count + 1):
+        rows = body[number]
+        text = render.assemble(rows, []).strip()
+        following = None
+        if rows and number < ir.page_count:
+            last = rows[-1]
+            block = ir.blocks[last["block_refs_json"][-1]["block_id"] - 1]
+            if block.end_page == number + 1:
+                following = ""
+                if last["status"] in FINISHED and last["translated_markdown"]:
+                    following = re.split(r"\r?\n[ \t]*\r?\n", text)[-1].strip()
+        pages.append(
+            DocumentPageView(
+                page=number,
+                figures=figures[number],
+                translated_markdown="\n\n".join(filter(None, (carry, text))),
+                cross_page_from_prev=carry is not None,
+                cross_page_to_next=following is not None,
+            )
+        )
+        carry = following
+    return pages
+
+
 def view(d, chunks, ir, run, detail):
     data = dict(
         **summary(d),
+        page_count=ir.page_count,
         warnings=d["warnings"],
         sections=ir.sections(c["block_refs_json"] for c in chunks),
         protection=ir.stats(),
@@ -66,6 +130,7 @@ def view(d, chunks, ir, run, detail):
         ]
         retry = bool(d["config"] and d["config"].get("retry_chunk_id"))
         data.update(
+            pages=page_views(ir, published),
             chunks=[{k: c[k] for k in Chunk.model_fields} for c in chunks],
             error=d["error"],
             last_event_id=run.cursor if run else None,
@@ -119,12 +184,14 @@ class Jobs:
             )
         folder = self.c.paths.workspace(uid)
         try:
+            if ir.format == "pdf":
+                await asyncio.to_thread(store_source, folder, source)
             if not settings.purge_upload:
                 await asyncio.to_thread((folder / "upload").write_bytes, source)
             async with self.c.uow(write=True) as tx:
                 await tx.documents.create(uid, name, ir, rows, warnings, self.now())
         except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)
+            remove_workspace(folder)
             raise
         return await self.detail(uid, False)
 
@@ -157,7 +224,24 @@ class Jobs:
     async def detail(self, uid, detail=True):
         async with self.locks[uid]:
             d, chunks, ir = await self.load(uid)
-            return view(d, chunks, ir, self.c.sse.runs.get(d["run_id"]), detail)
+            result = view(d, chunks, ir, self.c.sse.runs.get(d["run_id"]), detail)
+            result["has_source_pdf"] = (
+                ir.format == "pdf" and (self.c.paths.workspace(uid) / "source.pdf").is_file()
+            )
+            return result
+
+    async def render_page(self, uid, number, dpi):
+        async with self.locks[uid]:
+            async with self.c.uow() as tx:
+                row = await tx.documents.one(
+                    "SELECT json_extract(ir_json, '$.page_count') AS pages FROM document_jobs "
+                    "WHERE id=? AND file_format='pdf'",
+                    (uid,),
+                )
+            if not 1 <= number <= (row["pages"] or 0):
+                raise AppError(E.E_SYSTEM_NOT_FOUND)
+            async with self.parse_slots:
+                return await page_png(self.c.paths.workspace(uid), number, dpi)
 
     async def stream(self, uid, requested, last):
         if last is not None:
@@ -382,7 +466,7 @@ class Jobs:
             async with self.c.uow(write=True) as tx:
                 d = await tx.documents.one("SELECT status FROM document_jobs WHERE id=?", (uid,))
                 check(d["status"] not in ACTIVE)
-                await asyncio.to_thread(shutil.rmtree, self.c.paths.workspace(uid))
+                await asyncio.to_thread(remove_workspace, self.c.paths.workspace(uid))
                 await tx.documents.execute("DELETE FROM document_jobs WHERE id=?", (uid,))
             for rid in self.history.pop(uid, ()):
                 self.c.sse.remove(rid)

@@ -76,6 +76,7 @@ async def test_scanned_pdf_vision_order_and_bounds(api, app, samples, mode):
     _, _, ir = await app.state.container.jobs.load(row["doc_id"])
     assert ir.version == 1 and ir.page_count == 4 and ir.file_hash == sha256(source).hexdigest()
     assert ir.stats().math_inline == 4 and ir.stats().code == 0
+    assert [b.page for b in ir.blocks] == [1, 1, 2, 2, 3, 3, 4, 4]
 
 
 @pytest.mark.parametrize("kind", ["mineru_ocr", "mistral_ocr"])
@@ -116,6 +117,45 @@ async def test_dedicated_pdf_from_settings_or_local_json(api, app, samples, tmp_
     assert response.json()["sections"][0]["title"] == "Parsed"
     native = await api.post(D, headers=headers(), files={"file": ("paper.txt", b"Body")})
     assert native.status_code == 201 and native.json()["file_format"] == "txt"
+
+
+@pytest.mark.parametrize("kind", ["mineru_ocr", "mistral_ocr"])
+async def test_dedicated_ocr_pages(api, app, samples, kind):
+    samples[20]["body"]["adapter_type"] = kind
+    route = await setup(api, samples)
+    texts = ["Body one.\n\nFig. 1. Caption.", "Body two."]
+    calls = []
+
+    def ocr(request):
+        calls.append(request.url.path)
+        if kind == "mineru_ocr":
+            return httpx.Response(200, json={"md_content": texts[len(calls) - 1]})
+        return httpx.Response(
+            200,
+            json={
+                "pages": [
+                    {"index": 1, "markdown": texts[1]},
+                    {"index": 0, "markdown": texts[0]},
+                ]
+            },
+        )
+
+    app.state.mock = ocr
+    response = await upload(
+        api,
+        scanned(2),
+        pdf_parser="ocr",
+        parser_provider_id=route["provider_id"],
+        parser_model_id=route["model_id"],
+    )
+    assert response.status_code == 201, response.text
+    _, _, ir = await app.state.container.jobs.load(response.json()["doc_id"])
+    assert [(b.page, b.kind) for b in ir.blocks] == [
+        (1, "paragraph"),
+        (1, "caption"),
+        (2, "paragraph"),
+    ]
+    assert len(calls) == (2 if kind == "mineru_ocr" else 1)
 
 
 @pytest.mark.parametrize("mode", ["vlm", "ocr"])

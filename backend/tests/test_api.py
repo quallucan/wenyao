@@ -189,7 +189,7 @@ def test_closed_enums_and_openapi(app):
                 for operation in path.values()
             }
         )
-        == 37
+        == 38
     )
     assert schema["components"]["schemas"]["ErrorDetails"]["additionalProperties"] is False
     assert schema["paths"][BASE + "/settings"]["patch"]["requestBody"]["required"]

@@ -86,7 +86,11 @@ def worker_args(fmt):
 
 
 async def parse_isolated(name, source, limits=Limits()):
-    args = worker_args(identify(name, source).fmt)
+    return await parse_worker(identify(name, source).fmt, source, limits)
+
+
+async def parse_worker(fmt, source, limits):
+    args = worker_args(fmt)
     try:
         status, payload = await isolated(args, limits.timeout, source, ROOT)
         if status:

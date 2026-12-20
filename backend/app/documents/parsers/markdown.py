@@ -86,6 +86,11 @@ def parse(source, limits):
     if m := re.match(r"\A---[ \t]*\n[\s\S]*?^(?:---|\.\.\.)[ \t]*(?:\n|$)", text, re.MULTILINE):
         b.frontmatter = m[0]
         text = text[m.end() :]
+    append_markdown(b, text)
+    return b.finish(source, "markdown")
+
+
+def append_markdown(b, text):
     stack = []
     quote = 0
     table = None
@@ -134,4 +139,3 @@ def parse(source, limits):
             b.add(k, raw=t.content, label=None)
         elif k in ("html_block", "hr"):
             b.add("raw", raw=t.content.rstrip("\n") or "---")
-    return b.finish(source, "markdown")

@@ -11,9 +11,10 @@ from docx.oxml.ns import nsdecls
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
-from app.documents.chunking import chunk
+from app.documents.chunking import Budget, chains, chunk
 from app.documents.ir import DocumentIR, markdown
 from app.documents.parsers import Limits, Parser, identify, parse_isolated
+from app.documents.parsers.pdf import caption_label
 
 
 def pdf(*, scan=False, password=False, mixed=False):
@@ -71,6 +72,93 @@ def test_pdf_wrapped_title_and_figure_labels(monkeypatch):
     assert all(b.section_path == [title] for b in ir.blocks)
     assert {"A", "B", "C", "123", "0.25"} <= {markdown(b) for b in ir.blocks}
     assert len(chunk(ir)) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "target"),
+    [
+        ("Fig. 1. Caption", "Fig. 1"),
+        ("Figure 2B plots...", None),
+        ("Fig. 4E shows...", None),
+        ("Table 1: Key", "Table 1"),
+        ("Extended Data Figure S3a — Measurement", "Extended Data Fig. S3a"),
+        ("Supplementary Fig. 9 (a) panel", "Supplementary Fig. 9"),
+        ("图1：说明", "图 1"),
+        ("表 2. 结果", "表 2"),
+    ],
+)
+def test_strict_caption_labels(text, target):
+    assert caption_label(text) == target
+
+
+def test_asymmetric_pdf_caption_and_page_continuity(monkeypatch):
+    get_text = pymupdf.Page.get_text
+
+    def embedded_fonts(page, *args, **kwargs):
+        data = get_text(page, *args, **kwargs)
+        for block in data["blocks"]:
+            for line in block.get("lines", []):
+                for span in line["spans"]:
+                    span["text"] = span["text"].replace("~", "\xad").replace("SPIN", "↑↓")
+        return data
+
+    monkeypatch.setattr(pymupdf.Page, "get_text", embedded_fonts)
+    with pymupdf.open() as pdf:
+        p = pdf.new_page(width=600, height=760)
+        p.draw_rect((198, 70, 395, 238))
+        p.insert_text((199, 85), "A")
+        p.insert_text((225, 102), "SPIN")
+        p.insert_text((330, 115), "Time (ms)")
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 20, 20), False)
+        pix.clear_with(255)
+        p.insert_image((405, 70, 560, 235), pixmap=pix)
+        p.insert_text((455, 108), "0.25")
+        p.insert_text((572, 520), "Downloaded from https://www.science.org on 2026", rotate=90)
+        for i, text in enumerate(
+            (
+                "Figure 2B plots the response.",
+                "Left column sentence.",
+                "Fig. 4E shows a peak.",
+                "The effect of inter~",
+            )
+        ):
+            p.insert_text((37, 255 + i * 16), text, fontsize=10)
+        for i, text in enumerate(
+            (
+                "Fig. 2. A broad caption in the right column.",
+                "This is the second caption line.",
+                "The entire caption concludes here.",
+            )
+        ):
+            p.insert_text((197, 255 + i * 12), text, fontsize=9)
+        p.insert_text((197, 267), "This is the second caption line.", fontsize=9)
+        p = pdf.new_page(width=600, height=760)
+        p.insert_text((37, 60), "ference is measurable.", fontsize=10)
+        p.insert_text((37, 100), "Another paragraph.", fontsize=10)
+        ir, _ = Parser("pdf").parse(pdf.tobytes())
+    prose = [markdown(b) for b in ir.blocks if b.kind != "caption"]
+    assert prose == [
+        "Figure 2B plots the response.",
+        "Left column sentence.",
+        "Fig. 4E shows a peak.",
+        "The effect of interference is measurable.",
+        "Another paragraph.",
+    ]
+    (caption,) = [b for b in ir.blocks if b.kind == "caption"]
+    assert caption.target == "Fig. 2"
+    assert markdown(caption) == (
+        "*Fig. 2. A broad caption in the right column. "
+        "This is the second caption line. The entire caption concludes here.*"
+    )
+    assert [(b.page, b.end_page) for b in ir.blocks if b.end_page] == [(1, 2)]
+    rows = chunk(ir, Budget(full_context=True))
+    assert len(rows) == 3 and rows[1]["source_markdown"] == markdown(caption)
+    assert chains(rows, ir) == [[0], [1], [2]]
+    assert "caption" not in rows[0]["source_markdown"] + rows[2]["source_markdown"]
+    old = ir.model_dump()
+    for block in old["blocks"]:
+        del block["end_page"]
+    assert all(b.end_page is None for b in DocumentIR.model_validate(old).blocks)
 
 
 def test_pdf_soft_hyphens_and_inline_math(monkeypatch):
@@ -297,6 +385,9 @@ Body \cite{demo} and $x$ \avg{x}. % ignore
         and r"\input{not-opened.tex}" in text
     )
     assert any(b.kind == "caption" for b in ir.blocks)
+    for row in chunk(ir, Budget(full_context=True)):
+        kinds = {ir.blocks[ref["block_id"] - 1].kind for ref in row["block_refs_json"]}
+        assert "caption" not in kinds or kinds == {"caption"}
     assert Parser("latex").parse(rb"\section{Bad")[1][0]["code"] == "PARSE_UNCERTAIN"
 
 

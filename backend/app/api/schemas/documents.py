@@ -72,7 +72,29 @@ class Summary(DTO):
     updated_at: Time
 
 
+PageNumber = Annotated[int, Field(ge=1, le=2000)]
+
+
+class FigureCaptionView(DTO):
+    label: str
+    page: PageNumber
+    chunk_index: N
+    source_markdown: str
+    translated_markdown: str | None
+    status: BlockState
+
+
+class DocumentPageView(DTO):
+    page: PageNumber
+    translated_markdown: str
+    figures: list[FigureCaptionView]
+    cross_page_from_prev: bool = False
+    cross_page_to_next: bool = False
+
+
 class Overview(Summary):
+    page_count: PageNumber | None = None
+    has_source_pdf: bool = False
     sections: list[Section]
     protection: Stats
     warnings: list[Warning]
@@ -90,6 +112,7 @@ class Chunk(DTO):
 
 
 class Detail(Overview):
+    pages: list[DocumentPageView] = Field(default_factory=list)
     chunks: list[Chunk]
     snapshot: str
     last_event_id: str | None

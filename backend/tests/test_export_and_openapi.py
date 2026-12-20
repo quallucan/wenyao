@@ -145,4 +145,8 @@ def test_openapi(app):
                     "text/markdown" in media
                     and "X-Export-Warning-Count" in op["responses"]["200"]["headers"]
                 )
-    assert streams == 3 and len(ids) == 37
+    viewer = schema["paths"]["/api/v1/documents/{doc_id}/pages/{page_number}"]["get"]
+    assert set(viewer["responses"]["200"]["content"]) == {"image/png"}
+    assert "pages" in models["Detail"]["properties"]
+    assert {"page_count", "has_source_pdf"} <= models["Overview"]["properties"].keys()
+    assert streams == 3 and len(ids) == 38

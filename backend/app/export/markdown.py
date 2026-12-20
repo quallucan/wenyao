@@ -9,6 +9,10 @@ class MarkdownAssembler:
     def __init__(self, ir, tag):
         self.ir = ir
         self.tag = tag
+        self.labels = {
+            block.id: block.target or f"图注 {index}"
+            for index, block in enumerate((b for b in ir.blocks if b.kind == "caption"), 1)
+        }
 
     def fragment(self, c, previous=None):
         text = c["translated_markdown"] or ""
@@ -16,6 +20,9 @@ class MarkdownAssembler:
         block = self.ir.blocks[refs[-1]["block_id"] - 1]
         if c["status"] != "preserved" and block.kind not in ("raw", "code_block", "math_block"):
             text = TAG.sub("", text)
+        if len(refs) == 1 and block.kind == "caption":
+            label = self.labels[block.id]
+            text = f"> **【图注 · {label}】** " + text.strip().replace("\n", "\n> ")
         sep = "\n\n" if previous else (self.tag + "\n\n" if self.tag else "")
         if previous and previous["block_refs_json"][-1]["block_id"] == refs[0]["block_id"]:
             # A full-context chunk may start with a continuation and end in another block.

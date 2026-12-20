@@ -321,6 +321,8 @@ class Execution:
         cfg = self.cfg
         i = c["chunk_index"]
         location = f"第 {i + 1} 块"
+        if b.kind == "caption":
+            location = f"图注 {self.assembler.labels[b.id]}，" + location
         if b.page:
             location = f"第 {b.page} 页，" + location
         if b.section_path:

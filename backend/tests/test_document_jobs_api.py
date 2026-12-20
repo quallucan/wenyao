@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import pymupdf
 import pytest
 from conftest import BASE, headers
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ from app.core.config import Config
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.documents.chunking import estimate
+from app.documents.ir import markdown
 from app.llm.adapters.base import EMPTY_USAGE, ChatResult
 from app.main import create_app
 from app.platform.secrets import MemorySecretStore
@@ -323,7 +325,7 @@ def test_remote_local_forbidden(paths):
 
 
 @pytest.mark.parametrize("model", [(128000, 16384), (8192, 4096)], indirect=True)
-async def test_science_pdf_context(api, model):
+async def test_science_pdf_context(api, model, app):
     # Opt-in read-only fixture; do not redistribute a user's paper in the test suite.
     if not os.environ.get("SCIENCE_PDF"):
         pytest.skip("Set SCIENCE_PDF to the local science.aed4177.pdf fixture")
@@ -337,11 +339,110 @@ async def test_science_pdf_context(api, model):
     row = await detail(api, path)
     assert row["status"] == "completed"
     profile = model.prompts[0].profile
+    _, rows, ir = await app.state.container.jobs.load(row["doc_id"])
+    captions = [b for b in ir.blocks if b.kind == "caption"]
+    assert [b.target for b in captions] == [f"Fig. {i}" for i in range(1, 5)]
+    endings = ("200 nm.", "arbitrary units.", "fitted model.", "disorder realizations.")
+    for b, ending in zip(captions, endings, strict=True):
+        assert markdown(b).endswith(ending + "*")
+        assert markdown(b).count(b.target + ".") == 1
+    assert [(b.page, b.end_page) for b in ir.blocks if b.end_page] == [(2, 3), (4, 5)]
+    assert any(
+        b.kind == "paragraph" and markdown(b).startswith("Figure 2B plots") for b in ir.blocks
+    )
+    for b in ir.blocks:
+        assert "Downloaded from" not in markdown(b)
+        assert markdown(b) not in {"A", "B", "C", "D", "E", "F", "↑↑", "↑↓"}
+    for c in rows:
+        blocks = [ir.blocks[r["block_id"] - 1] for r in c["block_refs_json"]]
+        assert len({b.page for b in blocks}) == 1
+        assert len({b.kind == "caption" for b in blocks}) == 1
+    assert [len(p["figures"]) for p in row["pages"]] == [1, 1, 1, 1, 0, 0]
     if profile.context_window == 128000:
-        assert 1 <= row["total_chunks"] <= 3
+        assert row["total_chunks"] == 10  # Six pages of prose plus four independent captions.
     used = [estimate(req.system + req.messages[0].content) for req in model.prompts]
     assert max(used) + profile.max_tokens <= profile.context_window * 9 // 10
     print(profile.context_window, profile.max_tokens, row["total_chunks"], max(used))
+
+
+async def test_page_sync_and_authenticated_png(api, app, model):
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=360, height=480)
+        page.insert_text((20, 50), "Body first sentence.")
+        page.insert_text((20, 96), "Body crosses the")
+        page.insert_text((20, 290), "Fig. 1. Separate caption.", fontsize=9)
+        page = pdf.new_page(width=360, height=480)
+        page.insert_text((20, 50), "page boundary.")
+        page.insert_text((20, 96), "Body next paragraph.")
+        source = pdf.tobytes()
+    response = await api.post(D, headers=headers(), files={"file": ("pages.pdf", source)})
+    assert response.status_code == 201, response.text
+    overview = response.json()
+    assert overview["page_count"] == 2 and overview["has_source_pdf"]
+    uid = overview["doc_id"]
+    path = D + "/" + uid
+    folder = app.state.container.paths.workspace(uid)
+    stored = folder / "source.pdf"
+    assert stored.read_bytes() == source and not (stored.stat().st_mode & 0o222)
+    assert not (folder / "upload").exists()
+    pending = await detail(api, path)
+    assert pending["pages"][1]["translated_markdown"] == ""
+    assert pending["pages"][0]["figures"][0]["translated_markdown"] is None
+    await start(api, path)
+    stream = await events(api, path)
+    assert stream[-1][0] == "done"
+    row = await detail(api, path)
+    first, second = row["pages"]
+    assert first["cross_page_to_next"] and second["cross_page_from_prev"]
+    assert not first["cross_page_from_prev"] and not second["cross_page_to_next"]
+    bridge = "译文 crosses the page boundary."
+    assert first["translated_markdown"] == "译文 first sentence.\n\n" + bridge
+    assert second["translated_markdown"] == bridge + "\n\n译文 next paragraph."
+    assert second["figures"] == [] and len(first["figures"]) == 1
+    caption = first["figures"][0]
+    assert caption["label"] == "Fig. 1" and caption["status"] == "completed"
+    assert (
+        caption["source_markdown"]
+        == caption["translated_markdown"]
+        == "*Fig. 1. Separate caption.*"
+    )
+    assert row["snapshot"].count(bridge) == row["snapshot"].count("Separate caption.") == 1
+    assert "> **【图注 · Fig. 1】**" in row["snapshot"] == stream[-1][1]["final_text"]
+    export = await api.post(path + "/export", headers=headers(), json={"format": "markdown"})
+    assert export.content == row["snapshot"].encode()
+
+    url = path + "/pages/1"
+    h = {**headers(), "Accept": "image/png"}
+    assert (await api.get(url, headers={"X-Request-Id": str(uuid4())})).status_code == 401
+    assert (await api.get(url, headers={**h, "Accept": "application/json"})).status_code == 406
+    image = await api.get(url + "?dpi=150", headers=h)
+    assert image.status_code == 200, image.content[:180]
+    assert image.headers["content-type"] == "image/png"
+    assert image.headers["cache-control"] == "no-store"
+    assert int(image.headers["content-length"]) == len(image.content)
+    assert image.content.startswith(b"\x89PNG\r\n\x1a\n")
+    pixmap = pymupdf.Pixmap(image.content)
+    assert (pixmap.width, pixmap.height) == (750, 1000)
+    assert (folder / "pages/p1_150.png").read_bytes() == image.content
+    bearer = {"Authorization": "Bearer " + h["X-Session-Token"], "X-Request-Id": str(uuid4())}
+    # Sidecar mode requires the session header; Bearer is for remote mode only.
+    assert (await api.get(url, headers=bearer)).status_code == 401
+    assert (await api.get(url, headers=headers())).content == image.content
+    stored.rename(folder / "missing.pdf")
+    assert (await api.get(url, headers=headers())).status_code == 404
+    assert not (await detail(api, path))["has_source_pdf"]
+    (folder / "missing.pdf").rename(stored)
+    for dpi in (71, 241):
+        assert (await api.get(f"{url}?dpi={dpi}", headers=h)).status_code == 422
+    for number in (0, 3):
+        missing = await api.get(f"{path}/pages/{number}", headers=h)
+        assert missing.status_code == 404 and missing.json()["code"] == "E_SYSTEM_NOT_FOUND"
+    native = await upload(api)
+    assert not (await detail(api, native))["has_source_pdf"]
+    assert (await api.get(native + "/pages/1", headers=h)).status_code == 404
+    assert (await api.delete(path, headers=headers())).status_code == 204
+    assert not folder.exists()
+    assert (await api.get(url, headers=h)).status_code == 404 and not folder.exists()
 
 
 async def test_real_pdf_response(api, app, model):

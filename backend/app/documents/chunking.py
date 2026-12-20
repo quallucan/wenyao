@@ -127,14 +127,23 @@ def chunk(ir, budget=Budget()):
         refs = []
         size = 0
 
-    for b in ir.blocks:
+    paged = ir.format == "pdf" and ir.page_count is not None
+    blocks = ir.blocks
+    if paged:
+        # Preserve relative IR order within each page's body and caption groups.
+        blocks = sorted(blocks, key=lambda b: (b.page or 1, b.kind == "caption"))
+    current_page = None
+    for b in blocks:
+        if paged and b.page != current_page:
+            flush()
+            current_page = b.page
         parts = cache[b.id] = list(pieces(b))
         text = "".join(s for _, s, _, _ in parts)
         # Each ASCII marker appears up to three times (masked source, L6 and
         # reinforcement). Charge those copies and delimiters, not the local raw bytes.
         extra = [(pos, len(kind) + 14 - estimate(raw)) for pos, raw, kind, _ in parts if kind]
         cost = estimate(text) + sum(amount for _, amount in extra)
-        isolated = b.kind in ("table", "raw") or (
+        isolated = b.kind in ("caption", "table", "raw") or (
             not budget.full_context and b.kind in ("list", "code_block", "math_block")
         )
         if (
@@ -149,7 +158,9 @@ def chunk(ir, budget=Budget()):
             # L5 uses the first block's path even if the chunk crosses sections.
             path = json.dumps(b.section_path, ensure_ascii=False) if b.section_path else ""
             hard = budget.hard - estimate(path)
-        points = [] if cost <= min(target, hard) else list(split_points(b, parts, text))
+        # A page-spanning paragraph is a single translation, not two page slices.
+        limit = hard if b.end_page else min(target, hard)
+        points = [] if cost <= limit else list(split_points(b, parts, text))
         header = points[0] if b.kind == "table" and points else 0
         # A virtual header always travels with at least one complete body row.
         if header:
@@ -191,10 +202,12 @@ def chains(chunks, ir):
     previous = None
     for c in chunks:
         first = c["block_refs_json"][0]["block_id"]
-        if not groups or c["section_path"] != previous or ir.blocks[first - 1].kind == "heading":
+        kind = ir.blocks[first - 1].kind
+        if not groups or c["section_path"] != previous or kind in ("heading", "caption"):
             groups.append([])
         groups[-1].append(c["chunk_index"])
-        previous = c["section_path"]
+        # Never carry caption text into the next prose prompt as previous sentences.
+        previous = None if kind == "caption" else c["section_path"]
     return groups
 
 

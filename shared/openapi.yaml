@@ -2158,6 +2158,208 @@ paths:
                 pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
                 format: uuid
                 title: Request Id
+  /api/v1/documents/{doc_id}/pages/{page_number}:
+    get:
+      summary: Page Image
+      operationId: get_documents_doc_id_pages_page_number
+      parameters:
+      - name: doc_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Doc Id
+      - name: page_number
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Page Number
+      - name: dpi
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 240
+          minimum: 72
+          default: 150
+          title: Dpi
+      - name: X-Request-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Request Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+                minimum: 0
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unauthorized
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Forbidden
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Found
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '405':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Method Not Allowed
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '406':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Not Acceptable
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '413':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Content Too Large
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '415':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unsupported Media Type
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Unprocessable Content
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '500':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Internal Server Error
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Service Unavailable
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '504':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          description: Gateway Timeout
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
   /api/v1/documents/{doc_id}/translate:
     post:
       summary: Start
@@ -7630,6 +7832,17 @@ components:
           type: string
           pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$
           title: Updated At
+        page_count:
+          anyOf:
+          - type: integer
+            maximum: 2000.0
+            minimum: 1.0
+          - type: 'null'
+          title: Page Count
+        has_source_pdf:
+          type: boolean
+          title: Has Source Pdf
+          default: false
         sections:
           items:
             $ref: '#/components/schemas/Section'
@@ -7642,6 +7855,11 @@ components:
             $ref: '#/components/schemas/Warning'
           type: array
           title: Warnings
+        pages:
+          items:
+            $ref: '#/components/schemas/DocumentPageView'
+          type: array
+          title: Pages
         chunks:
           items:
             $ref: '#/components/schemas/Chunk'
@@ -7718,6 +7936,36 @@ components:
       - ttft_ms
       - stream
       title: Diagnostic
+    DocumentPageView:
+      properties:
+        page:
+          type: integer
+          maximum: 2000.0
+          minimum: 1.0
+          title: Page
+        translated_markdown:
+          type: string
+          title: Translated Markdown
+        figures:
+          items:
+            $ref: '#/components/schemas/FigureCaptionView'
+          type: array
+          title: Figures
+        cross_page_from_prev:
+          type: boolean
+          title: Cross Page From Prev
+          default: false
+        cross_page_to_next:
+          type: boolean
+          title: Cross Page To Next
+          default: false
+      additionalProperties: false
+      type: object
+      required:
+      - page
+      - translated_markdown
+      - figures
+      title: DocumentPageView
     Done:
       properties:
         request_id:
@@ -7912,6 +8160,50 @@ components:
       required:
       - format
       title: Export
+    FigureCaptionView:
+      properties:
+        label:
+          type: string
+          title: Label
+        page:
+          type: integer
+          maximum: 2000.0
+          minimum: 1.0
+          title: Page
+        chunk_index:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Chunk Index
+        source_markdown:
+          type: string
+          title: Source Markdown
+        translated_markdown:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Translated Markdown
+        status:
+          type: string
+          enum:
+          - pending
+          - running
+          - waiting
+          - completed
+          - preserved
+          - failed
+          - cancelled
+          title: Status
+      additionalProperties: false
+      type: object
+      required:
+      - label
+      - page
+      - chunk_index
+      - source_markdown
+      - translated_markdown
+      - status
+      title: FigureCaptionView
     Glossary:
       properties:
         name:
@@ -8274,6 +8566,17 @@ components:
           type: string
           pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$
           title: Updated At
+        page_count:
+          anyOf:
+          - type: integer
+            maximum: 2000.0
+            minimum: 1.0
+          - type: 'null'
+          title: Page Count
+        has_source_pdf:
+          type: boolean
+          title: Has Source Pdf
+          default: false
         sections:
           items:
             $ref: '#/components/schemas/Section'
