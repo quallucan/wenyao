@@ -364,11 +364,28 @@ final class _DocumentTranslationPageState
     if (fullPreview && selected != null) {
       return _SelectedDocumentBody(docId: selected);
     }
+    if (selected != null) {
+      return CustomScrollView(
+        key: const Key('document-active-task-view'),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: _SelectedDocumentBody(
+                docId: selected,
+                languageKey: _languageKey,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final session = ref.watch(sessionControllerProvider);
     final formats =
         session.info?.formats.map((f) => f.name).join(' / ') ??
         'pdf / docx / markdown / txt';
     return CustomScrollView(
+      key: const Key('document-new-task-view'),
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -435,7 +452,6 @@ final class _DocumentTranslationPageState
                   ),
                 ),
                 if (_importError != null) _error(_importError!),
-                if (selected != null) _SelectedDocumentBody(docId: selected),
               ],
             ),
           ),
@@ -476,9 +492,19 @@ final class _DocumentTranslationPageState
   }
 }
 
+String _documentStatusLabel(JobState status) => switch (status) {
+  JobState.ready => '待翻译',
+  JobState.running || JobState.waiting || JobState.pausing => '翻译中',
+  JobState.completed => '翻译完成',
+  JobState.paused => '已暂停',
+  JobState.failed => '失败',
+  JobState.cancelled => '已取消',
+};
+
 final class _SelectedDocumentBody extends ConsumerWidget {
-  const _SelectedDocumentBody({required this.docId});
+  const _SelectedDocumentBody({required this.docId, this.languageKey});
   final String docId;
+  final GlobalKey<TargetLanguagePickerState>? languageKey;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(documentJobControllerProvider(docId));
@@ -500,7 +526,85 @@ final class _SelectedDocumentBody extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Wrap(
+          spacing: 16,
+          runSpacing: 12,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Text(
+                    overview?.fileName ?? docId,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Chip(label: Text(_documentStatusLabel(state.status))),
+              ],
+            ),
+            OutlinedButton.icon(
+              key: const Key('document-close-task'),
+              onPressed: () => unawaited(_closeTask(context, ref)),
+              icon: const Icon(Icons.close),
+              label: const Text('关闭任务'),
+            ),
+          ],
+        ),
+        if (state.status == JobState.ready) ...[
+          const SizedBox(height: 16),
+          TargetLanguagePicker(
+            key: languageKey,
+            target: ref.watch(documentLanguageProvider).target,
+            source: ref.watch(documentLanguageProvider).source,
+            catalog: ref.watch(sessionControllerProvider).catalog,
+            onChanged: (target, source) =>
+                ref.read(documentLanguageProvider.notifier).state = (
+                  target: target,
+                  source: source,
+                ),
+          ),
+        ],
+        const SizedBox(height: 16),
         if (state.error != null) _SelectedDocumentBody._error(state.error!),
+        if (overview == null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (state.error == null)
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  Text(
+                    state.error == null ? '正在加载文档任务…' : '无法加载文档任务，请重试或关闭任务。',
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('document-retry-detail'),
+                    onPressed: () => unawaited(
+                      ref
+                          .read(documentJobControllerProvider(docId).notifier)
+                          .loadDetail()
+                          .catchError((Object _) {}),
+                    ),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('重试'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (overview != null) ...[
           _PreflightCard(overview: overview, state: state),
           Padding(
@@ -663,6 +767,34 @@ final class _SelectedDocumentBody extends ConsumerWidget {
     );
   }
 
+  Future<void> _closeTask(BuildContext context, WidgetRef ref) async {
+    final state = ref.read(documentJobControllerProvider(docId));
+    if (state.active) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('关闭当前任务？'),
+          content: const Text(
+            '当前任务仍在后台翻译，关闭界面不会删除任务或中断已保存进度，可随时从右侧文档任务列表重新打开。是否返回新建任务？',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('关闭并返回'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+    }
+    ref.read(documentFullPreviewProvider.notifier).state = false;
+    ref.read(selectedDocumentIdProvider.notifier).state = null;
+  }
+
   static Future<void> _confirmStart(
     BuildContext context,
     WidgetRef ref, {
@@ -729,15 +861,22 @@ final class _SelectedDocumentBody extends ConsumerWidget {
     }
   }
 
-  static Widget _error(Object error) => ErrorFeedbackBanner(
-    feedback: error is ApiErrorDto
-        ? ErrorFeedbackMapper.fromError(error.code)
-        : const ErrorFeedback(
-            message: '任务操作失败，已完成快照仍保留。',
-            tier: FeedbackTier.banner,
-            action: '读取详情后重试',
-          ),
-  );
+  static Widget _error(Object error) {
+    final apiError = switch (error) {
+      final ApiException exception => exception.error,
+      final ApiErrorDto dto => dto,
+      _ => null,
+    };
+    return ErrorFeedbackBanner(
+      feedback: apiError != null
+          ? ErrorFeedbackMapper.fromError(apiError.code)
+          : const ErrorFeedback(
+              message: '任务操作失败，已完成快照仍保留。',
+              tier: FeedbackTier.banner,
+              action: '读取详情后重试',
+            ),
+    );
+  }
 }
 
 final class _PreflightCard extends StatefulWidget {
@@ -1448,6 +1587,7 @@ final class _PrivacyCleanupBar extends ConsumerWidget {
             },
           ),
           TextButton.icon(
+            key: const Key('document-delete-task'),
             style: TextButton.styleFrom(
               foregroundColor: Theme.of(context).colorScheme.error,
             ),
@@ -1462,11 +1602,19 @@ final class _PrivacyCleanupBar extends ConsumerWidget {
                     child: const Text('取消'),
                   ),
                   FilledButton(
-                    onPressed: () {
-                      ref
-                          .read(documentJobControllerProvider(docId).notifier)
-                          .delete();
+                    onPressed: () async {
                       Navigator.of(dialogContext).pop();
+                      try {
+                        await ref
+                            .read(documentJobControllerProvider(docId).notifier)
+                            .delete();
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('文档任务删除失败，请检查连接后重试')),
+                          );
+                        }
+                      }
                     },
                     child: const Text('永久删除'),
                   ),

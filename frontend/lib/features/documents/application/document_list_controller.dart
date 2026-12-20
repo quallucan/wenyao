@@ -10,13 +10,14 @@ final class DocumentListController extends Notifier<List<DocumentSummary>> {
   List<DocumentSummary> build() =>
       ref.watch(sessionControllerProvider).documents;
 
-  Future<void> refresh() async {
+  Future<List<DocumentSummary>> refresh() async {
     final client = ref.read(sessionControllerProvider).client;
-    if (client == null) return;
+    if (client == null) return state;
     final page = await client.listDocuments(limit: 100);
     ref.read(sessionControllerProvider.notifier).state = ref
         .read(sessionControllerProvider)
         .copyWith(documents: page.items);
+    return page.items;
   }
 
   Future<DocumentOverview> importSelected(

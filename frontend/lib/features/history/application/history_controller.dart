@@ -1,5 +1,6 @@
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
+import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -47,7 +48,7 @@ final class HistoryController extends Notifier<HistoryState> {
   @override
   HistoryState build() => const HistoryState();
   ApiClient get _client => ref.read(sessionControllerProvider).client!;
-  Future<void> load({TaskType? taskType}) async {
+  Future<bool> load({TaskType? taskType}) async {
     state = state.copyWith(isLoading: true);
     try {
       final filter = state.filter.copyWith(
@@ -64,8 +65,10 @@ final class HistoryController extends Notifier<HistoryState> {
         filter: filter,
         error: null,
       );
+      return true;
     } catch (error) {
       state = state.copyWith(error: error);
+      return false;
     } finally {
       state = state.copyWith(isLoading: false);
     }
@@ -116,16 +119,36 @@ final class HistoryController extends Notifier<HistoryState> {
     }
   }
 
-  Future<void> deleteItem(HistoryItem item) async {
-    await _client.deleteHistoryItem(item.historyId);
+  /// Returns false when the item was already absent on the backend.
+  Future<bool> deleteItem(HistoryItem item) async {
+    var deleted = true;
+    try {
+      await _client.deleteHistoryItem(item.historyId);
+    } catch (error) {
+      if (!isApiNotFound(error)) {
+        await load();
+        rethrow;
+      }
+      deleted = false;
+    }
     await load();
+    return deleted;
   }
 
-  Future<int> deleteBatch({bool confirmAll = false}) async {
-    final deleted = await _client.deleteHistory(
-      filter: state.filter,
-      confirmAll: confirmAll,
-    );
+  /// Returns null when the requested history selection was already absent.
+  Future<int?> deleteBatch({bool confirmAll = false}) async {
+    int? deleted;
+    try {
+      deleted = await _client.deleteHistory(
+        filter: state.filter,
+        confirmAll: confirmAll,
+      );
+    } catch (error) {
+      if (!isApiNotFound(error)) {
+        await load();
+        rethrow;
+      }
+    }
     await load();
     return deleted;
   }
