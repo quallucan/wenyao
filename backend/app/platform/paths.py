@@ -82,7 +82,7 @@ class PlatformPaths:
         key = PureWindowsPath(relative)
         if key.anchor or ".." in key.parts or ":" in relative or not key.parts:
             raise ValueError("invalid resource")
-        frozen = hasattr(sys, "_MEIPASS")
+        frozen = getattr(sys, "frozen", False) or hasattr(sys, "_MEIPASS")
         root = Path(getattr(sys, "_MEIPASS", ROOT))
         roots = [root]
         if frozen:
@@ -101,7 +101,8 @@ class PlatformPaths:
                 if frozen:
                     manifest = json.loads((root / "manifest.json").read_bytes())
                     with path.open("rb") as f:
-                        if hashlib.file_digest(f, "sha256").hexdigest() != manifest[relative]:
+                        name = key.as_posix().removeprefix("assets/")
+                        if hashlib.file_digest(f, "sha256").hexdigest() != manifest.get(name):
                             raise ValueError("invalid resource hash")
                 return path
         raise FileNotFoundError("missing bundled resource")

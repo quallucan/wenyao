@@ -29,7 +29,7 @@ dependencies = [
 ai-translator-backend = "app.main:cli"
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "ruff"]
+dev = ["pytest", "pytest-asyncio", "ruff", "pyinstaller>=6.11,<7"]
 
 [build-system]
 requires = ["hatchling"]

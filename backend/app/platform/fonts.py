@@ -23,7 +23,14 @@ class FontRegistry:
             self.template = paths.resource("academic.typ")
             package = "packages/preview/mitex/0.2.8/"
             # Do not allow a missing local entry point to trigger registry resolution.
-            for resource in ("typst.toml", "lib.typ", "mitex.typ", "specs/mod.typ"):
+            for resource in (
+                "typst.toml",
+                "lib.typ",
+                "mitex.typ",
+                "specs/mod.typ",
+                "specs/prelude.typ",
+                "specs/latex/standard.typ",
+            ):
                 paths.resource(package + resource)
             self.packages = paths.resource(package + "mitex.wasm").parents[3]
             self.typst = paths.resource("tools/typst.exe" if os.name == "nt" else "tools/typst")

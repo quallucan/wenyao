@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 
-def build(root: Path):
+def hashes(root: Path) -> dict[str, str]:
     files = {}
     for directory in ("assets", "tools"):
         base = root / directory
@@ -20,7 +20,13 @@ def build(root: Path):
                 files[name] = hashlib.file_digest(stream, "sha256").hexdigest()
     if "languages.json" not in files:
         raise ValueError("missing language catalog")
+    return files
+
+
+def build(root: Path):
+    files = hashes(root)
     (root / "manifest.json").write_text(json.dumps(files, indent=2) + "\n", encoding="utf-8")
+    return files
 
 
 if __name__ == "__main__":
