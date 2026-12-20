@@ -47,6 +47,96 @@ def test_pdf_columns_and_scan():
     assert ir.stats().math_block == 3
 
 
+def test_pdf_wrapped_title_and_figure_labels(monkeypatch):
+    def unexpected_scan(*args, **kwargs):
+        pytest.fail("stacked plot frames are not a table")
+
+    monkeypatch.setattr(pymupdf.Page, "find_tables", unexpected_scan)
+    with pymupdf.open() as doc:
+        p = doc.new_page()
+        p.insert_text((40, 90), "Many-body interferometry with\nsemiconductor spins", fontsize=18)
+        for i in range(4):
+            p.insert_text(
+                (40, 155 + i * 16), "The measured spin states depend on the applied field."
+            )
+        for i, label in enumerate(("A", "B", "C", "123", "0.25", "A sentence.")):
+            y = 260 + 70 * i
+            p.draw_rect((70, y, 300, y + 50))
+            p.insert_text((40, y), label, fontsize=21, fontname="hebo")
+        ir, _ = Parser("pdf").parse(doc.tobytes())
+
+    title = "Many-body interferometry with semiconductor spins"
+    assert [markdown(b) for b in ir.blocks if b.kind == "heading"] == ["# " + title]
+    assert ir.blocks[0].bbox[3] > 115
+    assert all(b.section_path == [title] for b in ir.blocks)
+    assert {"A", "B", "C", "123", "0.25"} <= {markdown(b) for b in ir.blocks}
+    assert len(chunk(ir)) == 1
+
+
+def test_pdf_soft_hyphens_and_inline_math(monkeypatch):
+    get_text = pymupdf.Page.get_text
+
+    def scientific_text(page, *args, **kwargs):
+        # Base-14 font encoding maps soft hyphens to hard ones. Simulate the
+        # embedded font's Unicode mapping and mixed math/prose font runs.
+        data = get_text(page, *args, **kwargs)
+        for block in data["blocks"]:
+            for line in block["lines"]:
+                span = line["spans"][0]
+                span["text"] = span["text"].replace("~", "\xad")
+                if "x = 2" in span["text"]:
+                    line["spans"] = [
+                        dict(span, text="The signal at "),
+                        dict(span, text="x = 2", font="STIXMath"),
+                        dict(span, text=" is weak."),
+                    ]
+        return data
+
+    monkeypatch.setattr(pymupdf.Page, "get_text", scientific_text)
+    with pymupdf.open() as doc:
+        p = doc.new_page()
+        p.insert_text(
+            (40, 100), "Many-~body inter~\nference is weak.\nThe signal at x = 2 is weak."
+        )
+        p.insert_text((40, 180), "E = mc^2")
+        p.insert_text((40, 220), "H = 1")
+        p.insert_text((80, 220), "+ 2")
+        ir, _ = Parser("pdf").parse(doc.tobytes())
+
+    assert [b.kind for b in ir.blocks if b.kind != "paragraph"] == ["math_block"]
+    assert ir.blocks[1].raw == "E = mc^2"
+    assert ir.blocks[2].content[0].kind == "math_inline"
+    assert markdown(ir.blocks[0]) == "Many-body interference is weak. The signal at x = 2 is weak."
+    assert [i.raw for i in ir.blocks[0].content if i.kind == "math_inline"] == ["x = 2"]
+
+
+@pytest.mark.parametrize("style", ["grid", "three_lines", "thin_rectangles", "cells"])
+def test_pdf_ruled_table(style):
+    with pymupdf.open() as doc:
+        p = doc.new_page()
+        if style == "grid":
+            for x in (40, 140, 240):
+                p.draw_line((x, 100), (x, 150))
+        for y in (100, 125, 150):
+            if style == "thin_rectangles":
+                p.draw_rect((40, y, 240, y + 1), color=None, fill=(0, 0, 0))
+            elif style == "cells":
+                if y < 150:
+                    for x in (40, 140):
+                        p.draw_rect((x, y, x + 100, y + 25))
+            else:
+                p.draw_line((40, y), (240, y))
+        for i, row in enumerate((("Name", "Value"), ("Alpha", "42"))):
+            for x, value in zip((50, 150), row, strict=True):
+                p.insert_text((x, 118 + 25 * i), value)
+        ir, _ = Parser("pdf").parse(doc.tobytes())
+
+    assert [b.kind for b in ir.blocks] == ["table"]
+    table = ir.blocks[0]
+    assert len(table.rows) == 2
+    assert all(value in markdown(table) for value in ("Name", "Value", "Alpha", "42"))
+
+
 @pytest.mark.parametrize(
     "options,code",
     [({"password": True}, E.E_DOC_ENCRYPTED_PDF), ({"scan": True}, E.E_DOC_NO_TEXT_LAYER)],
