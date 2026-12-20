@@ -6,6 +6,7 @@ import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/request_context.dart';
 import 'package:ai_translator/core/privacy/route_privacy.dart';
 import 'package:ai_translator/core/widgets/privacy_route_badge.dart';
+import 'package:ai_translator/features/documents/presentation/document_preview_state.dart';
 import 'package:ai_translator/features/documents/presentation/document_task_drawer.dart';
 import 'package:ai_translator/features/history/presentation/history_drawer.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
@@ -142,10 +143,13 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
     final index = widget.navigationShell.currentIndex;
     final width = MediaQuery.sizeOf(context).width;
     final expanded = width >= 1440;
-    final pinnedDrawer = width >= 1280 && index != 3 && _drawerOpen;
+    final fullDocumentPreview =
+        index == 2 && ref.watch(documentFullPreviewProvider);
+    final pinnedDrawer =
+        width >= 1280 && index != 3 && _drawerOpen && !fullDocumentPreview;
     return AppShortcuts(
       child: Scaffold(
-        endDrawer: index == 3
+        endDrawer: index == 3 || fullDocumentPreview
             ? null
             : Drawer(width: 360, child: _DrawerContents(index: index)),
         body: Row(

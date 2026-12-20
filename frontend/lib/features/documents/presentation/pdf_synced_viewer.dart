@@ -15,12 +15,14 @@ final class PdfSyncedViewer extends ConsumerStatefulWidget {
     required this.detail,
     required this.isRunning,
     this.apiClient,
+    this.fillViewport = false,
   });
 
   final String docId;
   final DocumentDetail detail;
   final bool isRunning;
   final ApiClient? apiClient;
+  final bool fillViewport;
 
   @override
   ConsumerState<PdfSyncedViewer> createState() => _PdfSyncedViewerState();
@@ -169,33 +171,38 @@ final class _PdfSyncedViewerState extends ConsumerState<PdfSyncedViewer> {
                 onZoomChanged: (zoom) => setState(() => _zoom = zoom),
               ),
               const Divider(height: 1),
-              SizedBox(
-                height: wide ? 640 : 900,
-                child: wide
-                    ? Row(
-                        children: [
-                          Expanded(child: _buildOriginalPane()),
-                          Container(
-                            width: 1,
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                          ),
-                          Expanded(child: _buildTranslationPane()),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          Expanded(child: _buildOriginalPane()),
-                          const Divider(height: 1),
-                          Expanded(child: _buildTranslationPane()),
-                        ],
-                      ),
-              ),
+              if (widget.fillViewport)
+                Expanded(child: _buildPanes(context, wide))
+              else
+                SizedBox(
+                  height: wide ? 640 : 900,
+                  child: _buildPanes(context, wide),
+                ),
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _buildPanes(BuildContext context, bool wide) => wide
+      ? Row(
+          children: [
+            Expanded(child: _buildOriginalPane()),
+            Container(
+              width: 1,
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            Expanded(child: _buildTranslationPane()),
+          ],
+        )
+      : Column(
+          children: [
+            Expanded(child: _buildOriginalPane()),
+            const Divider(height: 1),
+            Expanded(child: _buildTranslationPane()),
+          ],
+        );
 
   Widget _buildOriginalPane() {
     final bytes = _cache[_currentPage];
@@ -272,71 +279,32 @@ final class _PdfSyncedViewerState extends ConsumerState<PdfSyncedViewer> {
 
   Widget _buildTranslationPane() {
     final page = _currentPageView;
+    final figures = page?.figures ?? const <FigureCaptionView>[];
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
       child: Column(
         children: [
-          _PaneLabel(icon: Icons.translate, label: '第 $_currentPage 页译文'),
-          Expanded(
-            child: Scrollbar(
-              child: SingleChildScrollView(
-                key: const Key('pdf-translation-scroll'),
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (page?.crossPageFromPrev ?? false)
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Tooltip(
-                          message: '含承接上一页的跨页段落',
-                          child: Chip(
-                            avatar: Icon(
-                              Icons.subdirectory_arrow_right,
-                              size: 16,
-                            ),
-                            label: Text('承接上一页跨页段落'),
-                          ),
-                        ),
-                      ),
-                    if (page != null &&
-                        page.translatedMarkdown.trim().isNotEmpty)
-                      AcademicMarkdownRenderer(
-                        key: const Key('pdf-page-translation'),
-                        source: page.translatedMarkdown,
-                        isFinal: true,
-                      )
-                    else
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 48),
-                        child: Center(
-                          child: Text(
-                            widget.isRunning
-                                ? '第 $_currentPage 页正在翻译中…'
-                                : '点击上方「开始翻译」后将在此同步展示第 $_currentPage 页译文',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
-                    if (page?.crossPageToNext ?? false) ...[
-                      const SizedBox(height: 8),
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Chip(
-                          avatar: Icon(Icons.more_horiz, size: 16),
-                          label: Text('末段跨页 · 下一页同步完整显示'),
-                        ),
-                      ),
-                    ],
-                    if (page != null && page.figures.isNotEmpty) ...[
-                      const SizedBox(height: 24),
-                      _FigureCaptions(figures: page.figures),
-                    ],
-                  ],
-                ),
+          _PaneLabel(icon: Icons.translate, label: '第 $_currentPage 页正文译文'),
+          if (figures.isEmpty)
+            Expanded(
+              child: _PageBodyPane(page: page, isRunning: widget.isRunning),
+            )
+          else
+            Expanded(
+              child: Column(
+                children: [
+                  Expanded(flex: 1, child: _FigureCaptions(figures: figures)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    flex: 2,
+                    child: _PageBodyPane(
+                      page: page,
+                      isRunning: widget.isRunning,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
         ],
       ),
     );
@@ -448,6 +416,63 @@ final class _PaneLabel extends StatelessWidget {
   }
 }
 
+final class _PageBodyPane extends StatelessWidget {
+  const _PageBodyPane({required this.page, required this.isRunning});
+
+  final DocumentPageView? page;
+  final bool isRunning;
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+    child: SingleChildScrollView(
+      key: const Key('pdf-page-body-pane'),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (page?.crossPageFromPrev ?? false)
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Tooltip(
+                message: '含承接上一页的跨页段落',
+                child: Chip(
+                  avatar: Icon(Icons.subdirectory_arrow_right, size: 16),
+                  label: Text('承接上一页跨页段落'),
+                ),
+              ),
+            ),
+          if (page != null && page!.translatedMarkdown.trim().isNotEmpty)
+            AcademicMarkdownRenderer(
+              key: const Key('pdf-page-translation'),
+              source: page!.translatedMarkdown,
+              isFinal: true,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: Text(
+                  isRunning ? '本页正在翻译中…' : '开始翻译后将在此同步展示本页正文译文',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          if (page?.crossPageToNext ?? false) ...[
+            const SizedBox(height: 8),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Chip(
+                avatar: Icon(Icons.more_horiz, size: 16),
+                label: Text('末段跨页 · 下一页同步完整显示'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
 final class _FigureCaptions extends StatelessWidget {
   const _FigureCaptions({required this.figures});
   final List<FigureCaptionView> figures;
@@ -455,68 +480,93 @@ final class _FigureCaptions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      key: const Key('pdf-page-figures'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+    return Card(
+      key: const Key('pdf-page-captions-card'),
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      elevation: 1,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: scheme.outlineVariant),
+        side: BorderSide(color: scheme.outlineVariant),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.image_outlined, size: 18),
-              const SizedBox(width: 8),
-              Text('本页图注 / 表注', style: Theme.of(context).textTheme.titleSmall),
-            ],
-          ),
-          const SizedBox(height: 12),
-          for (final figure in figures) ...[
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
+                const Icon(Icons.image_outlined, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
                   child: Text(
-                    figure.label,
-                    style: Theme.of(context).textTheme.labelLarge
-                        ?.copyWith(color: scheme.onPrimaryContainer),
+                    '本页图注（${figures.length}）',
+                    style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ),
-                if (figure.status != BlockState.completed) ...[
-                  const SizedBox(width: 8),
-                  Chip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text(
-                      figure.status == BlockState.running
-                          ? '翻译中'
-                          : figure.status.name,
-                    ),
-                  ),
-                ],
               ],
             ),
             const SizedBox(height: 8),
-            if (figure.translatedMarkdown?.trim().isNotEmpty ?? false)
-              AcademicMarkdownRenderer(
-                key: Key('pdf-figure-caption-${figure.label}'),
-                source: figure.translatedMarkdown!,
-                isFinal: true,
-              )
-            else
-              const Text('图注正在翻译中…'),
-            if (figure != figures.last) const Divider(height: 24),
+            Expanded(
+              child: Scrollbar(
+                child: SingleChildScrollView(
+                  key: const Key('pdf-page-captions-scroll'),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final figure in figures) ...[
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                figure.label,
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(
+                                      color: scheme.onPrimaryContainer,
+                                    ),
+                              ),
+                            ),
+                            if (figure.status != BlockState.completed)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  figure.status == BlockState.running
+                                      ? '翻译中'
+                                      : figure.status.name,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        AcademicMarkdownRenderer(
+                          key: Key('pdf-figure-caption-${figure.label}'),
+                          source:
+                              figure.translatedMarkdown?.trim().isNotEmpty ??
+                                  false
+                              ? figure.translatedMarkdown!
+                              : figure.sourceMarkdown,
+                          isFinal: true,
+                        ),
+                        if (figure != figures.last) const Divider(height: 24),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ],
-        ],
+        ),
       ),
     );
   }

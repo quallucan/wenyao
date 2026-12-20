@@ -105,6 +105,7 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const Key('document-parser-route')), findsNothing);
+      expect(find.text('本地免费，但仅用于简单排版'), findsOneWidget);
 
       await _selectParser(tester, '视觉模型 (VLM)');
       expect(find.byKey(const Key('document-parser-route')), findsOneWidget);
@@ -124,6 +125,30 @@ void main() {
       pending.complete(_overview());
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('document-parsing-progress')), findsNothing);
+      expect(find.text('是否立即开始翻译？'), findsOneWidget);
+      expect(find.text('暂不翻译'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('开始翻译'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('提取校验完成 · paper.pdf · -页 / 4块 · 公式 0'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<AnimatedCrossFade>(find.byType(AnimatedCrossFade))
+            .crossFadeState,
+        CrossFadeState.showFirst,
+      );
+      await tester.tap(find.text('暂不翻译'));
+      await tester.pumpAndSettle();
+      expect(find.text('是否立即开始翻译？'), findsNothing);
+      expect(find.byKey(const Key('document-start')), findsOneWidget);
+      expect(find.byKey(const Key('document-open-preview')), findsOneWidget);
     },
   );
 
