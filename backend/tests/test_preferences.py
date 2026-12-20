@@ -159,6 +159,13 @@ def test_negative_provider(client, samples):
 
 
 def test_settings(client, samples):
+    # DESIGN-02 samples predate the additive parser settings. Keep the original
+    # import and patch inputs unchanged to exercise backward compatibility.
+    for n in (25, 26, 27, 28):
+        expected = samples[n]["response"]
+        settings = expected["settings"] if n == 27 else expected
+        settings.update(pdf_parser="local_text")
+        settings["routes"].update(vlm=None, ocr=None)
     assert client.get(S).json() == samples[25]["response"]
     assert client.post(S + "/export").json() == samples[27]["response"]
     assert client.patch(S, json=samples[26]["body"]).json() == samples[26]["response"]

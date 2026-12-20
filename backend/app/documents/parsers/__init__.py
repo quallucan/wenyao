@@ -77,13 +77,16 @@ def identify(name, source):
     return parser
 
 
-async def parse_isolated(name, source, limits=Limits()):
-    fmt = identify(name, source).fmt
-    args = (
+def worker_args(fmt):
+    return (
         [sys.executable, "--parse-document", fmt]
         if getattr(sys, "frozen", False)
         else [sys.executable, "-m", "app.documents.parsers.worker", fmt]
     )
+
+
+async def parse_isolated(name, source, limits=Limits()):
+    args = worker_args(identify(name, source).fmt)
     try:
         status, payload = await isolated(args, limits.timeout, source, ROOT)
         if status:

@@ -12,7 +12,7 @@ from app.core.errors import AppError, ErrorCode
 from app.platform.paths import ROOT
 
 # Keep in sync with the migration scripts (enforced by test_storage).
-SCHEMA_HEAD = "0001_initial"
+SCHEMA_HEAD = "0002_ocr_adapters"
 REQUIRED_TABLES = {
     "providers",
     "credential_cleanup",
@@ -163,10 +163,19 @@ class Database:
                     return
             await asyncio.to_thread(_copy, self.path, backup)
             try:
-                async with self.engine.begin() as conn:
-                    await conn.exec_driver_sql("BEGIN EXCLUSIVE")
-                    expected = await conn.run_sync(_upgrade)
                 async with self.engine.connect() as conn:
+                    # Disable only on this locked migration connection. Rebuilding
+                    # providers with enforcement on would delete child models.
+                    await conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
+                    try:
+                        await conn.exec_driver_sql("BEGIN EXCLUSIVE")
+                        expected = await conn.run_sync(_upgrade)
+                        await conn.commit()
+                    finally:
+                        await conn.rollback()
+                        await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+                    if not (await conn.exec_driver_sql("PRAGMA foreign_keys")).scalar_one():
+                        raise RuntimeError("Foreign keys required")
                     await conn.run_sync(lambda c: _check(c.exec_driver_sql))
                     if expected != await conn.run_sync(_snapshot):
                         raise RuntimeError("Migration verification failed")

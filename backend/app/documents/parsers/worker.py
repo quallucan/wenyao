@@ -13,6 +13,13 @@ def run(fmt):
         import resource
 
         resource.setrlimit(resource.RLIMIT_AS, (1536 << 20,) * 2)
+    if fmt in ("pdf-count", "pdf-images"):
+        from .vlm_ocr import render_pdf
+
+        output = sys.stdout.buffer
+        with redirect_stdout(sys.stderr):
+            render_pdf(sys.stdin.buffer.read(), output, images=fmt == "pdf-images")
+        return
     try:
         with redirect_stdout(sys.stderr):
             ir, warnings = Parser(fmt).parse(sys.stdin.buffer.read())

@@ -9,7 +9,7 @@ from typing import Literal
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
 from app.api.schemas.common import Route, Task, Usage
 from app.api.schemas.preferences import Diagnostic, Profile
@@ -27,6 +27,7 @@ DiagnosticResult = Diagnostic
 class Message(DTO):
     role: Literal["user", "assistant"]
     content: str
+    images: list[dict[str, str]] = Field(default_factory=list, repr=False)
 
 
 class ChatRequest(DTO):
@@ -121,10 +122,10 @@ async def events(chunks) -> AsyncIterator[tuple[str, str]]:
         raise protocol()
 
 
-async def read_body(response):
+async def read_body(response, limit=MAX_FRAME):
     raw = bytearray()
     async for chunk in response.aiter_bytes():
-        if len(raw) + len(chunk) > MAX_FRAME:
+        if len(raw) + len(chunk) > limit:
             raise protocol()
         raw.extend(chunk)
     try:

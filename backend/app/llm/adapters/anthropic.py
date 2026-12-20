@@ -26,12 +26,26 @@ class AnthropicAdapter(BaseLLMAdapter):
             headers["x-api-key"] = self.credentials.api_key
         return headers
 
+    @staticmethod
+    def message(m):
+        content = m.content
+        if m.images:
+            content = [
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": img["mime"], "data": img["b64"]},
+                }
+                for img in m.images
+            ]
+            content.append({"type": "text", "text": m.content})
+        return {"role": m.role, "content": content}
+
     def payload(self, request, stream):
         p = request.profile
         payload = {
             "model": p.model_id,
             "system": request.system,
-            "messages": [m.model_dump() for m in request.messages],
+            "messages": [self.message(m) for m in request.messages],
             "max_tokens": p.max_tokens,
             "stream": stream,
         }

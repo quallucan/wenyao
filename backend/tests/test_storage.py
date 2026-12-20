@@ -31,7 +31,7 @@ async def test_schema_and_lock(paths):
             assert len([r for r in tables if r.strict]) == 9
             assert (
                 await conn.exec_driver_sql("SELECT version_num FROM alembic_version")
-            ).scalar() == "0001_initial"
+            ).scalar() == "0002_ocr_adapters"
         assert not paths.db.with_suffix(".migration-backup").exists()
         with pytest.raises(AppError) as exc:
             await Database(paths.db).start()
@@ -45,6 +45,36 @@ async def test_schema_and_lock(paths):
             external.rollback()
         async with UnitOfWork(db)(write=True) as tx:
             await tx.settings.bootstrap("{}", "now")
+    finally:
+        await db.close()
+
+
+async def test_upgrade_preserves_provider_and_dependents(paths):
+    from alembic import command
+
+    db = Database(paths.db)
+    async with db.engine.begin() as conn:
+        await conn.run_sync(lambda c: command.upgrade(engine._config(c), "0001_initial"))
+        await conn.exec_driver_sql("""INSERT INTO providers VALUES
+            ('p','name','gemini','https://example.org','cred',NULL,NULL,0,1,'now','now')""")
+        await conn.exec_driver_sql("""INSERT INTO model_profiles VALUES
+            ('m','p','demo',8192,0.15,1,4096,60,1,1,0)""")
+        await conn.exec_driver_sql("""INSERT INTO translation_history VALUES
+            ('h','rid','text','a','zh',NULL,'b','p','demo',1,0,'now')""")
+        tables = ["providers", "model_profiles", "translation_history"]
+        before = [(await conn.exec_driver_sql(f"SELECT * FROM {t}")).all() for t in tables]
+    await db.start()
+    try:
+        async with db.engine.begin() as conn:
+            assert [
+                (await conn.exec_driver_sql(f"SELECT * FROM {t}")).all() for t in tables
+            ] == before
+            for kind in ("mineru_ocr", "mistral_ocr"):
+                await conn.exec_driver_sql("UPDATE providers SET adapter_type=?", (kind,))
+            assert (await conn.exec_driver_sql("PRAGMA foreign_keys")).scalar_one() == 1
+            assert not (await conn.exec_driver_sql("PRAGMA foreign_key_check")).all()
+            assert (await conn.exec_driver_sql("PRAGMA integrity_check")).all() == [("ok",)]
+        assert engine._current(paths.db)
     finally:
         await db.close()
 

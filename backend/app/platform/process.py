@@ -4,7 +4,7 @@ import asyncio
 import os
 import signal
 import subprocess
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 
 
 def job_object(proc):
@@ -29,6 +29,13 @@ def job_object(proc):
 
 
 async def isolated(args, timeout, data=b"", cwd=None):
+    async with private_process(args, cwd) as proc, asyncio.timeout(timeout):
+        out, _ = await proc.communicate(data)
+        return proc.returncode, out
+
+
+@asynccontextmanager
+async def private_process(args, cwd=None):
     env = {
         k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG") if k in os.environ
     }
@@ -48,9 +55,7 @@ async def isolated(args, timeout, data=b"", cwd=None):
     try:
         if win:
             tree = job_object(proc)
-        async with asyncio.timeout(timeout):
-            out, _ = await proc.communicate(data)
-        return proc.returncode, out
+        yield proc
     finally:
         if tree:
             tree.Close()
@@ -60,4 +65,7 @@ async def isolated(args, timeout, data=b"", cwd=None):
                     proc.kill()
                 else:
                     os.killpg(proc.pid, signal.SIGKILL)
+            # A paused StreamReader can otherwise keep wait() blocked after kill.
+            while await proc.stdout.read(65536):
+                pass
             await proc.wait()

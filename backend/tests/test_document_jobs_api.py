@@ -205,8 +205,41 @@ async def test_pause_resume_retry_cancel(api, model, app):
     assert not app.state.container.jobs.active
 
 
+@pytest.mark.parametrize("failure", ["overflow", "markers", "single_block"])
+async def test_runtime_split_keeps_one_checkpoint(api, model, failure):
+    sep = " " if failure == "single_block" else "\n\n"
+    path = await upload(api, sep.join(f"Body {i} $x_i$." for i in range(4)))
+    complete = model.complete_chat
+    sizes = []
+
+    async def limited(req):
+        if req.chunk_id:
+            size = req.messages[0].content.count("Body")
+            sizes.append(size)
+            if size > (1 if failure == "single_block" else 2):
+                if failure == "markers":
+                    return ChatResult("lost tokens", EMPTY_USAGE)
+                raise AppError(E.E_LLM_CONTEXT_OVERFLOW)
+        return await complete(req)
+
+    model.complete_chat = limited
+    await start(api, path)
+    stream = await events(api, path)
+    assert stream[-1][0] == "done", stream
+    row = await detail(api, path)
+    assert len(row["chunks"]) == 1 and row["chunks"][0]["status"] == "completed"
+    assert row["snapshot"].count("译文") == row["snapshot"].count("$x_i$") == 4
+    assert "Body" not in row["snapshot"] and "ORIGINAL_PRESERVED" not in str(stream)
+    assert (
+        sizes
+        == {"overflow": [4, 2, 2], "markers": [4, 4, 2, 2], "single_block": [4, 2, 1, 1, 2, 1, 1]}[
+            failure
+        ]
+    )
+
+
 async def test_reinforcement_preserves_original(api, model):
-    path = await upload(api, "Body $x$.\n\n```python\nx=1\n```")
+    path = await upload(api, "Body $x_i$.\n\n```python\nx=1\n```")
     model.broken = True
     await start(api, path, full_context=False)
     stream = await events(api, path)
@@ -217,7 +250,7 @@ async def test_reinforcement_preserves_original(api, model):
     assert len(model.prompts) == 3 and "清单" in model.prompts[-1].system
     row = await detail(api, path)
     assert row["chunks"][0]["status"] == "preserved" and row["completed_chunks"] == 2
-    assert row["snapshot"].count("## 翻译说明") == 1 and "Body $x$." in row["snapshot"]
+    assert row["snapshot"].count("## 翻译说明") == 1 and "Body $x_i$." in row["snapshot"]
 
 
 async def test_shutdown_recovery_and_resume(api, model, app):

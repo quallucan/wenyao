@@ -16,6 +16,7 @@ from app.api.schemas.documents import (
     Start,
     StreamQuery,
     Summary,
+    UploadOptions,
 )
 from app.core.deps import Services
 from app.core.types import U
@@ -44,7 +45,14 @@ BINARY = {"schema": {"type": "string", "format": "binary"}}
                         "type": "object",
                         "additionalProperties": False,
                         "required": ["file"],
-                        "properties": {"file": BINARY["schema"]},
+                        "properties": {
+                            "file": BINARY["schema"],
+                            **UploadOptions.model_json_schema()["properties"],
+                        },
+                        "dependentRequired": {
+                            "parser_provider_id": ["parser_model_id"],
+                            "parser_model_id": ["parser_provider_id"],
+                        },
                     }
                 },
             },
@@ -52,7 +60,7 @@ BINARY = {"schema": {"type": "string", "format": "binary"}}
     },
 )
 async def create(request: Request, c: Services) -> Overview:
-    return await c.jobs.create(*await ingest(request, c.config))
+    return await c.jobs.import_document(*await ingest(request, c.config))
 
 
 @router.get("")
