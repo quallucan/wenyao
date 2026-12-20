@@ -102,11 +102,13 @@ final class SessionDependencies {
     required this.secretStore,
     required this.supervisorFactory,
     required this.clientFactory,
+    this.sidecarBinaryResolver = SidecarBinaryResolver.resolve,
   });
   final ClientBootstrapStore bootstrapStore;
   final ClientSecretStore secretStore;
   final SupervisorFactory supervisorFactory;
   final ApiClientFactory clientFactory;
+  final SidecarBinary Function() sidecarBinaryResolver;
 
   static SessionDependencies production({Map<String, String>? environment}) {
     final env = environment ?? Platform.environment;
@@ -124,6 +126,8 @@ final class SessionDependencies {
         additionalArguments: arguments,
       ),
       clientFactory: ApiClient.new,
+      sidecarBinaryResolver: () =>
+          SidecarBinaryResolver.resolve(environment: env),
     );
   }
 }
@@ -135,6 +139,8 @@ class SessionController extends Notifier<SessionState> {
   ApiClient? _client;
   SidecarSupervisor? _supervisor;
   bool _switching = false;
+
+  bool get isBootstrapping => _switching;
 
   @override
   SessionState build() {
@@ -171,7 +177,7 @@ class SessionController extends Notifier<SessionState> {
   }
 
   Future<void> _startSidecar() async {
-    final resolved = SidecarBinaryResolver.resolve();
+    final resolved = _dependencies.sidecarBinaryResolver();
     final supervisor = _dependencies.supervisorFactory(
       resolved.executable,
       resolved.arguments,
@@ -180,7 +186,7 @@ class SessionController extends Notifier<SessionState> {
     supervisor
       ..onSessionRestarted = _handleSidecarRestarted
       ..onRecoveryFailed = _handleSidecarRecoveryFailed;
-    final session = await supervisor.start();
+    final session = await supervisor.startWithRecovery();
     final client = _dependencies.clientFactory(
       context: RequestContext(
         baseUri: session.baseUri.resolve('/api/v1'),
@@ -493,6 +499,13 @@ abstract final class SidecarBinaryResolver {
               ? 'ai-translator-backend.exe'
               : 'ai-translator-backend',
         );
+    if (!File(executable).existsSync()) {
+      throw StateError(
+        '未找到本地 Sidecar 后端可执行文件：${p.basename(executable)}。'
+        '请确认它位于应用目录的 backend 子目录中，或设置有效的 '
+        'AI_TRANSLATOR_BACKEND_EXE。',
+      );
+    }
     return SidecarBinary(
       executable,
       _splitArguments(env['AI_TRANSLATOR_BACKEND_ARGS'] ?? ''),

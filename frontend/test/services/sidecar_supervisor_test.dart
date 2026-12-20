@@ -174,7 +174,7 @@ void main() {
     );
   });
 
-  test('total handshake timeout is 10 seconds', () {
+  test('default total handshake timeout is 20 seconds', () {
     fakeAsync((async) {
       final backend = FakeBackend();
       final supervisor = SidecarSupervisor(
@@ -186,12 +186,74 @@ void main() {
       final future = supervisor.start();
       unawaited(expectLater(future, throwsA(isA<TimeoutException>())));
       async.flushMicrotasks();
-      async.elapse(const Duration(milliseconds: 9000));
+      async.elapse(const Duration(seconds: 19));
       expect(backend.killed, isEmpty);
-      async.elapse(const Duration(milliseconds: 1000));
+      async.elapse(const Duration(seconds: 1));
       async.flushMicrotasks();
       expect(backend.killed, hasLength(1));
     });
+  });
+
+  test('startupTimeout can be shortened without changing shutdown', () {
+    fakeAsync((async) {
+      final backend = FakeBackend();
+      final supervisor = SidecarSupervisor(
+        backend: backend,
+        executable: 'backend',
+        autoRestart: false,
+        startupTimeout: const Duration(seconds: 2),
+        healthCheck: (_, _) async => healthy(),
+      );
+      final future = supervisor.start();
+      unawaited(expectLater(future, throwsA(isA<TimeoutException>())));
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
+      expect(backend.killed, isEmpty);
+      async.elapse(const Duration(seconds: 1));
+      async.flushMicrotasks();
+      expect(backend.killed, hasLength(1));
+      expect(supervisor.startupTimeout, const Duration(seconds: 2));
+    });
+  });
+
+  test('child exit before ready fails fast with redacted stderr', () async {
+    final backend = FakeBackend()
+      ..onStart = (process, _) {
+        process.stderrController.add(
+          utf8.encode('token=do-not-show this failure'),
+        );
+        process.stderrController.close();
+        process.exit.complete(17);
+      };
+    final supervisor = SidecarSupervisor(
+      backend: backend,
+      executable: 'backend',
+      autoRestart: false,
+      startupTimeout: const Duration(days: 1),
+      healthCheck: (_, _) async => healthy(),
+    );
+    await expectLater(
+      supervisor.start(),
+      throwsA(
+        isA<StateError>()
+            .having(
+              (error) => error.message,
+              'message',
+              contains('exitCode=17'),
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              contains('token=[REDACTED]'),
+            )
+            .having(
+              (error) => error.message,
+              'message',
+              isNot(contains('do-not-show')),
+            ),
+      ),
+    );
+    expect(backend.killed, hasLength(1));
   });
 
   test('shutdown kills process tree after 3 seconds', () {
