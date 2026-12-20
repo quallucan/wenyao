@@ -98,6 +98,24 @@ async def detail(api, path):
     return r.json()
 
 
+async def test_canonical_bibliography_snapshot_done_and_export(api, model):
+    path = await upload(
+        api,
+        "## Online content\n\n1. Lee (2020).\n2. Kim (2021).\n3. Park (2022).\n\n"
+        "## Data availability\n\nBody.\n\n4. Yu (2023).\n\n**Acknowledgements**",
+    )
+    await start(api, path)
+    stream = await events(api, path)
+    assert stream[-1][0] == "done"
+    row = await detail(api, path)
+    export = await api.post(path + "/export", headers=headers(), json={"format": "markdown"})
+    snapshot = row["snapshot"]
+    assert export.content.decode() == snapshot == stream[-1][1]["final_text"]
+    assert "## 参考文献\n\n1. Lee" in snapshot
+    assert "3. Park (2022).\n4. Yu (2023).\n\n## Data availability" in snapshot
+    assert snapshot.endswith("译文.\n\n**Acknowledgements**\n")
+
+
 async def test_document_success(api, model, app):
     path = await upload(api)
     page = await api.get(D + "?status=ready&limit=1", headers=headers())

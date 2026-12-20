@@ -48,6 +48,32 @@ def test_pdf_columns_and_scan():
     assert ir.stats().math_block == 3
 
 
+def test_alternating_pdf_margins_and_unique_large_title():
+    with pymupdf.open() as doc:
+        for i in range(5):
+            p = doc.new_page()
+            p.insert_text(
+                (40, 36), "Study 3" if i % 2 == 0 else "Article", fontsize=18 if not i else 14
+            )
+            p.insert_text((40, 150), "Body paragraph.")
+            p.insert_text((40, 800), f"{i} | Journal" if i % 2 == 0 else f"Journal | {i}")
+        ir, _ = Parser("pdf").parse(doc.tobytes())
+    assert [markdown(b) for b in ir.blocks] == ["# Study 3"] + 5 * ["Body paragraph."]
+
+
+def test_local_first_page_rubric():
+    with pymupdf.open() as doc:
+        p = doc.new_page()
+        p.insert_text((40, 34), "Research Article", fontsize=14)
+        p.insert_text((40, 86), "Real Title", fontsize=20)
+        p.insert_text((40, 160), "Body paragraph with a real sentence.")
+        ir, _ = Parser("pdf").parse(doc.tobytes())
+    assert [markdown(b) for b in ir.blocks] == [
+        "# Real Title",
+        "Body paragraph with a real sentence.",
+    ]
+
+
 def test_pdf_wrapped_title_and_figure_labels(monkeypatch):
     def unexpected_scan(*args, **kwargs):
         pytest.fail("stacked plot frames are not a table")
