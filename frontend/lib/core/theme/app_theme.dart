@@ -6,23 +6,35 @@ abstract final class AppTheme {
   static const windowsUiFonts = <String>[
     'Segoe UI Variable',
     'Segoe UI',
+    'Microsoft YaHei UI',
+    'Microsoft YaHei',
+    'Noto Sans SC',
     'Noto Sans CJK SC',
     'Arial',
   ];
   static const linuxUiFonts = <String>['Noto Sans CJK SC', 'DejaVu Sans'];
   static const readingFonts = <String>[
+    'Noto Serif SC',
     'Noto Serif CJK SC',
+    'Microsoft YaHei UI',
     'Georgia',
     'DejaVu Serif',
     'Times New Roman',
   ];
   static const codeFonts = <String>[
     'JetBrains Mono',
-    'Noto Sans Mono CJK SC',
+    'Cascadia Mono',
     'Consolas',
+    'Microsoft YaHei UI',
+    'Noto Sans Mono CJK SC',
     'DejaVu Sans Mono',
   ];
-  static const ipaFonts = <String>['Noto Sans', 'DejaVu Sans', 'Segoe UI'];
+  static const ipaFonts = <String>[
+    'Segoe UI',
+    'Noto Sans',
+    'DejaVu Sans',
+    'Microsoft YaHei UI',
+  ];
 
   static ThemeData light({
     int scalePercent = 100,
@@ -63,11 +75,14 @@ abstract final class AppTheme {
     AppDensity density,
   ) {
     assert(scalePercent >= 85 && scalePercent <= 150);
-    final base = ThemeData(brightness: brightness, useMaterial3: true);
+    final base = ThemeData(
+      brightness: brightness,
+      useMaterial3: true,
+      fontFamilyFallback: windowsUiFonts,
+    );
     TextStyle? scale(TextStyle? value) =>
         value?.copyWith(fontSize: (value.fontSize ?? 14) * scalePercent / 100);
     final text = base.textTheme
-        .apply(fontFamilyFallback: windowsUiFonts)
         .copyWith(
           displayLarge: scale(base.textTheme.displayLarge),
           displayMedium: scale(base.textTheme.displayMedium),
@@ -99,7 +114,8 @@ abstract final class AppTheme {
             fontSize: 12 * scalePercent / 100,
             height: 18 / 12,
           ),
-        );
+        )
+        .apply(fontFamilyFallback: windowsUiFonts);
     final scheme = ColorScheme(
       brightness: brightness,
       primary: tokens.accentPrimary,

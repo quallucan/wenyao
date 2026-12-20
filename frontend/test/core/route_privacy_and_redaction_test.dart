@@ -73,4 +73,15 @@ void main() {
     expect(output, isNot(contains('manuscript')));
     expect(output, contains('[REDACTED]'));
   });
+
+  test('redaction scrubs quoted Windows paths containing spaces', () {
+    const command =
+        r'Command: "E:\Working\Developement\AI Translator\frontend\build\backend\ai-translator-backend.exe" --mode sidecar';
+
+    final output = ClientLogSink.redact(command);
+
+    expect(output, 'Command: "[REDACTED_PATH]" --mode sidecar');
+    expect(output, isNot(contains('Translator')));
+    expect(output, isNot(contains('ai-translator-backend.exe')));
+  });
 }
