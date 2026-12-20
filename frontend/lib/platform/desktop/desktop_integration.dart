@@ -45,25 +45,45 @@ final class LocalFileAccessBroker {
   final ApiClient apiClient;
   final BackendMode mode;
 
-  Future<DocumentOverview> importSelected(LocalFileGrant grant) async {
+  Future<DocumentOverview> importSelected(
+    LocalFileGrant grant, {
+    PdfParserMode? pdfParser,
+    Route? parserRoute,
+  }) async {
     if (grant._consumed) throw StateError('File grant was already consumed');
     grant._consumed = true;
     if (mode == BackendMode.sidecar) {
       try {
         return await apiClient.importDocument(
-          localFile: LocalFileRequest(grant.absolutePath),
+          localFile: LocalFileRequest(
+            grant.absolutePath,
+            pdfParser: pdfParser,
+            parserRoute: parserRoute,
+          ),
         );
       } on ApiException catch (error) {
         if (error.statusCode != 403 ||
             error.error?.code != ApiErrorCode.E_AUTH_FORBIDDEN)
           rethrow;
+        final multipart = await _multipart(grant.absolutePath);
+        if (pdfParser == null && parserRoute == null) {
+          return apiClient.importDocument(multipart: multipart);
+        }
         return apiClient.importDocument(
-          multipart: await _multipart(grant.absolutePath),
+          multipart: multipart,
+          pdfParser: pdfParser,
+          parserRoute: parserRoute,
         );
       }
     }
+    final multipart = await _multipart(grant.absolutePath);
+    if (pdfParser == null && parserRoute == null) {
+      return apiClient.importDocument(multipart: multipart);
+    }
     return apiClient.importDocument(
-      multipart: await _multipart(grant.absolutePath),
+      multipart: multipart,
+      pdfParser: pdfParser,
+      parserRoute: parserRoute,
     );
   }
 

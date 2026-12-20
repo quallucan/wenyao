@@ -74,6 +74,8 @@ final class Info extends JsonDto {
     required this.exportEngines,
     required this.formats,
     required this.maxUploadBytes,
+    this.pdfParsers = const ['local_text', 'vlm', 'ocr'],
+    this._pdfParsersPresent = false,
   });
   final String mode;
   final String platform;
@@ -82,6 +84,8 @@ final class Info extends JsonDto {
   final List<String> exportEngines;
   final List<DocumentFormat> formats;
   final int maxUploadBytes;
+  final List<String> pdfParsers;
+  final bool _pdfParsersPresent;
 
   factory Info.fromJson(Json json) {
     checkKeys(
@@ -95,6 +99,7 @@ final class Info extends JsonDto {
         'formats',
         'max_upload_bytes',
       },
+      optional: {'pdf_parsers'},
     );
     final info = Info(
       mode: stringValue(json['mode']),
@@ -106,6 +111,10 @@ final class Info extends JsonDto {
           .map((v) => enumValue(v, DocumentFormat.values))
           .toList(),
       maxUploadBytes: intValue(json['max_upload_bytes']),
+      pdfParsers: json['pdf_parsers'] == null
+          ? const ['local_text', 'vlm', 'ocr']
+          : stringList(json['pdf_parsers']),
+      pdfParsersPresent: json.containsKey('pdf_parsers'),
     );
     if (!{'sidecar', 'remote'}.contains(info.mode) ||
         !{'windows', 'linux'}.contains(info.platform) ||
@@ -123,6 +132,7 @@ final class Info extends JsonDto {
     List<String>? exportEngines,
     List<DocumentFormat>? formats,
     int? maxUploadBytes,
+    List<String>? pdfParsers,
   }) => Info(
     mode: mode ?? this.mode,
     platform: platform ?? this.platform,
@@ -131,6 +141,8 @@ final class Info extends JsonDto {
     exportEngines: exportEngines ?? this.exportEngines,
     formats: formats ?? this.formats,
     maxUploadBytes: maxUploadBytes ?? this.maxUploadBytes,
+    pdfParsers: pdfParsers ?? this.pdfParsers,
+    pdfParsersPresent: pdfParsers != null || _pdfParsersPresent,
   );
 
   @override
@@ -142,6 +154,12 @@ final class Info extends JsonDto {
     'export_engines': exportEngines,
     'formats': formats.map((v) => v.name).toList(),
     'max_upload_bytes': maxUploadBytes,
+    if (_pdfParsersPresent ||
+        pdfParsers.length != 3 ||
+        pdfParsers[0] != 'local_text' ||
+        pdfParsers[1] != 'vlm' ||
+        pdfParsers[2] != 'ocr')
+      'pdf_parsers': pdfParsers,
   };
 }
 

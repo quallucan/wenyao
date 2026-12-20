@@ -105,6 +105,48 @@ void main() {
     verify(() => api.patchSettings(any())).called(1);
   });
 
+  testWidgets('default PDF parser is persisted with its dedicated patch', (
+    tester,
+  ) async {
+    final api = _MockApiClient();
+    SettingsPatch? sent;
+    when(() => api.patchSettings(any())).thenAnswer((invocation) async {
+      sent = invocation.positionalArguments.single as SettingsPatch;
+      return SettingsDto.fromJson(sent!.toJson());
+    });
+    final container = ProviderContainer(
+      overrides: testOverrides(readySession(client: api)),
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: SettingsPage(section: 'translation')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const Key('default-pdf-parser')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('default-pdf-parser')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('专用 OCR 模型（扫描件与复杂论文推荐）').last);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<DropdownButtonFormField<PdfParserMode>>(
+            find.byKey(const Key('default-pdf-parser')),
+          )
+          .initialValue,
+      PdfParserMode.ocr,
+    );
+    final editState = container.read(settingsControllerProvider);
+    expect(editState.error, isNull);
+    expect(editState.settings.pdfParser, PdfParserMode.ocr);
+    expect(sent?.toJson(), {'pdf_parser': 'ocr'});
+  });
+
   testWidgets('active prompt edit is bottom-right and saves inline', (
     tester,
   ) async {

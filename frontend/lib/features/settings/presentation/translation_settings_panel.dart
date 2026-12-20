@@ -300,6 +300,26 @@ final class _TranslationSettingsPanelState
                 .read(settingsControllerProvider.notifier)
                 .updateDraft(settings.copyWith(strictness: v)),
           ),
+          DropdownButtonFormField<PdfParserMode>(
+            key: const Key('default-pdf-parser'),
+            value: settings.pdfParser,
+            decoration: const InputDecoration(labelText: '默认 PDF 解析方式'),
+            items: PdfParserMode.values
+                .map(
+                  (mode) => DropdownMenuItem(
+                    value: mode,
+                    child: Text(mode.displayLabel),
+                  ),
+                )
+                .toList(),
+            onChanged: (mode) {
+              if (mode == null) return;
+              ref
+                  .read(settingsControllerProvider.notifier)
+                  .updatePdfParser(mode);
+            },
+          ),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 12,
             children: [

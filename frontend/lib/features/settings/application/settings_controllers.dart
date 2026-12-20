@@ -45,7 +45,10 @@ final class SettingsController extends Notifier<SettingsEditState> {
     state = state.copyWith(status: EditStatus.saving);
     try {
       final saved = await _client.patchSettings(
-        SettingsPatch.fromJson(state.settings.toJson()),
+        SettingsPatch.fromJson({
+          ...state.settings.toJson(),
+          'pdf_parser': state.settings.pdfParser.name,
+        }),
       );
       ref.read(sessionControllerProvider.notifier).applySettings(saved);
       state = SettingsEditState(settings: saved, status: EditStatus.saved);
@@ -79,6 +82,28 @@ final class SettingsController extends Notifier<SettingsEditState> {
     }
   }
 
+  Future<bool> updatePdfParser(PdfParserMode pdfParser) async {
+    final client = _client;
+    final previous = state.settings;
+    final optimistic = previous.copyWith(pdfParser: pdfParser);
+    state = SettingsEditState(settings: optimistic, status: EditStatus.saving);
+    try {
+      final saved = await client.patchSettings(
+        SettingsPatch.fromJson({'pdf_parser': pdfParser.name}),
+      );
+      state = SettingsEditState(settings: saved, status: EditStatus.saved);
+      ref.read(sessionControllerProvider.notifier).applySettings(saved);
+      return true;
+    } catch (error) {
+      state = SettingsEditState(
+        settings: previous,
+        status: EditStatus.error,
+        error: error.toString(),
+      );
+      return false;
+    }
+  }
+
   Future<void> cycleTheme() async {
     final next = switch (state.settings.ui.theme) {
       'light' => 'dark',
@@ -95,6 +120,8 @@ final class SettingsController extends Notifier<SettingsEditState> {
       'word' => routes.copyWith(word: route),
       'text' => routes.copyWith(text: route),
       'document' => routes.copyWith(document: route),
+      'vlm' => routes.copyWith(vlm: route),
+      'ocr' => routes.copyWith(ocr: route),
       'quota_fallback' => routes.copyWith(quotaFallback: route),
       _ => throw ArgumentError.value(slot, 'slot'),
     };
@@ -107,6 +134,8 @@ final class SettingsController extends Notifier<SettingsEditState> {
       routes.word,
       routes.text,
       routes.document,
+      routes.vlm,
+      routes.ocr,
       routes.quotaFallback,
     ]) {
       if (route == null) continue;

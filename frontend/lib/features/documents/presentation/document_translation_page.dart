@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:ai_translator/app/actions.dart';
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/markdown/academic_markdown.dart';
+import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/core/network/request_context.dart';
 import 'package:ai_translator/core/privacy/route_privacy.dart';
+import 'package:ai_translator/core/routing/route_options.dart';
 import 'package:ai_translator/core/widgets/error_feedback.dart';
 import 'package:ai_translator/core/widgets/rate_limit_banner.dart';
 import 'package:ai_translator/core/widgets/target_language_picker.dart';
@@ -18,11 +20,13 @@ import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 final documentDualPaneProvider = StateProvider<bool>((ref) => false);
 
 final class DocumentTranslationPage extends ConsumerStatefulWidget {
-  const DocumentTranslationPage({super.key});
+  const DocumentTranslationPage({super.key, this.documentPicker});
+  final Future<LocalFileGrant?> Function()? documentPicker;
   @override
   ConsumerState<DocumentTranslationPage> createState() =>
       _DocumentTranslationPageState();
@@ -31,8 +35,50 @@ final class DocumentTranslationPage extends ConsumerStatefulWidget {
 final class _DocumentTranslationPageState
     extends ConsumerState<DocumentTranslationPage> {
   Object? _importError;
+  late PdfParserMode _pdfParser;
+  Route? _parserRoute;
+  bool _importing = false;
+  String? _lastImportPath;
+  FileGrantSource? _lastImportSource;
   final _languageKey = GlobalKey<TargetLanguagePickerState>();
   final _unregisters = <VoidCallback>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _pdfParser = ref.read(sessionControllerProvider).settings.pdfParser;
+  }
+
+  List<ProviderModelOption> _parserOptions(SessionState session) =>
+      routeModelOptions(
+        session.providers,
+        includePureOcr: _pdfParser == PdfParserMode.ocr,
+        prioritizeOcr: _pdfParser == PdfParserMode.ocr,
+      );
+
+  Route? _effectiveParserRoute(
+    SessionState session,
+    List<ProviderModelOption> options,
+  ) {
+    for (final option in options) {
+      if (option.route == _parserRoute) return _parserRoute;
+    }
+    final configured = switch (_pdfParser) {
+      PdfParserMode.vlm => session.settings.routes.vlm,
+      PdfParserMode.ocr => session.settings.routes.ocr,
+      PdfParserMode.local_text => null,
+    };
+    for (final option in options) {
+      if (option.route == configured) return configured;
+    }
+    return options.isEmpty ? null : options.first.route;
+  }
+
+  String get _activeParserLabel => switch (_pdfParser) {
+    PdfParserMode.local_text => '本地文本',
+    PdfParserMode.vlm => '视觉模型 (VLM)',
+    PdfParserMode.ocr => 'OCR 模型',
+  };
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -76,6 +122,7 @@ final class _DocumentTranslationPageState
   }
 
   Future<void> _import(LocalFileGrant grant) async {
+    if (_importing) return;
     final session = ref.read(sessionControllerProvider);
     if (session.info?.mode == 'remote') {
       final confirmed = await showDialog<bool>(
@@ -99,15 +146,194 @@ final class _DocumentTranslationPageState
       );
       if (confirmed != true) return;
     }
+    final parserRoute = _pdfParser == PdfParserMode.local_text
+        ? null
+        : _effectiveParserRoute(session, _parserOptions(session));
+    if (_pdfParser != PdfParserMode.local_text && parserRoute == null) return;
+    setState(() {
+      _importing = true;
+      _importError = null;
+      _lastImportPath = grant.absolutePath;
+      _lastImportSource = grant.source;
+    });
     try {
       final overview = await ref
           .read(documentListControllerProvider.notifier)
-          .importSelected(grant);
+          .importSelected(
+            grant,
+            pdfParser: _pdfParser,
+            parserRoute: parserRoute,
+          );
       ref.read(selectedDocumentIdProvider.notifier).state = overview.docId;
-      setState(() => _importError = null);
+      if (mounted) setState(() => _importError = null);
     } catch (error) {
-      setState(() => _importError = error);
+      if (mounted) setState(() => _importError = error);
+    } finally {
+      if (mounted) setState(() => _importing = false);
     }
+  }
+
+  Future<void> _retryWithAdvancedParser() async {
+    final path = _lastImportPath;
+    if (path == null || _importing) return;
+    final session = ref.read(sessionControllerProvider);
+    final ocrOptions = routeModelOptions(
+      session.providers,
+      includePureOcr: true,
+      prioritizeOcr: true,
+    );
+    final vlmOptions = routeModelOptions(session.providers);
+    setState(() {
+      _pdfParser = ocrOptions.isNotEmpty || vlmOptions.isEmpty
+          ? PdfParserMode.ocr
+          : PdfParserMode.vlm;
+      _parserRoute = null;
+      _importError = null;
+    });
+    if (ocrOptions.isEmpty && vlmOptions.isEmpty) return;
+    final integration = const DesktopIntegration();
+    final grant = _lastImportSource == FileGrantSource.systemDrop
+        ? integration.trackDrop(path)
+        : integration.trackPicker(path);
+    await _import(grant);
+  }
+
+  Widget _parserControls(SessionState session) {
+    final options = _parserOptions(session);
+    final parserRoute = _effectiveParserRoute(session, options);
+    ProviderDto? parserProvider;
+    for (final option in options) {
+      if (option.route == parserRoute) {
+        parserProvider = option.provider;
+        break;
+      }
+    }
+    final description = switch (_pdfParser) {
+      PdfParserMode.local_text => '默认，快速免费',
+      PdfParserMode.vlm => '复杂公式与双栏论文推荐',
+      PdfParserMode.ocr => '扫描件与高难排版推荐',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: 280,
+              child: DropdownButtonFormField<PdfParserMode>(
+                key: const Key('document-pdf-parser'),
+                initialValue: _pdfParser,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'PDF 解析方式'),
+                items: const [
+                  DropdownMenuItem(
+                    value: PdfParserMode.local_text,
+                    child: Text('本地文本'),
+                  ),
+                  DropdownMenuItem(
+                    value: PdfParserMode.vlm,
+                    child: Text('视觉模型 (VLM)'),
+                  ),
+                  DropdownMenuItem(
+                    value: PdfParserMode.ocr,
+                    child: Text('OCR 模型'),
+                  ),
+                ],
+                onChanged: _importing
+                    ? null
+                    : (mode) {
+                        if (mode == null) return;
+                        setState(() {
+                          _pdfParser = mode;
+                          _parserRoute = null;
+                          _importError = null;
+                        });
+                      },
+              ),
+            ),
+            if (_pdfParser != PdfParserMode.local_text && options.isNotEmpty)
+              SizedBox(
+                width: 360,
+                child: DropdownButtonFormField<Route>(
+                  key: const Key('document-parser-route'),
+                  initialValue: parserRoute,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: '解析模型'),
+                  items: [
+                    for (final option in options)
+                      DropdownMenuItem(
+                        value: option.route,
+                        child: Text(
+                          '${option.provider.name} / ${ref.read(sessionControllerProvider.notifier).modelDisplayName(option.provider.providerId, option.model.modelId)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _importing
+                      ? null
+                      : (route) => setState(() => _parserRoute = route),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(description, style: Theme.of(context).textTheme.bodySmall),
+        if (_pdfParser != PdfParserMode.local_text && options.isEmpty)
+          Card(
+            key: const Key('parser-model-empty'),
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('尚未配置兼容的视觉 / OCR 模型，请先添加预配置提供商与模型。'),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    key: const Key('add-parser-provider'),
+                    onPressed: () => context.go('/settings/providers'),
+                    icon: const Icon(Icons.add),
+                    label: const Text('前往添加预配置 OCR / 视觉模型'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_pdfParser != PdfParserMode.local_text &&
+            parserProvider != null &&
+            !parserProvider.isLocal)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.cloud_upload_outlined, size: 18),
+                SizedBox(width: 8),
+                Expanded(child: Text('PDF 页面图像将发送至所选云端视觉/OCR 模型进行解析')),
+              ],
+            ),
+          ),
+        if (_importing)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(
+              key: const Key('document-parsing-progress'),
+              children: [
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text('正在解析文档… · $_activeParserLabel')),
+              ],
+            ),
+          ),
+        const SizedBox(height: 16),
+      ],
+    );
   }
 
   @override
@@ -141,26 +367,40 @@ final class _DocumentTranslationPageState
                 const SizedBox(height: 12),
                 DropTarget(
                   onDragDone: (details) {
-                    for (final file in details.files)
+                    if (_importing) return;
+                    for (final file in details.files) {
                       _import(const DesktopIntegration().trackDrop(file.path));
+                    }
                   },
                   child: Card(
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Icon(Icons.upload_file, size: 40),
-                          Text('1 导入：拖拽 $formats 至此，或选择文件'),
+                          _parserControls(session),
+                          const Center(
+                            child: Icon(Icons.upload_file, size: 40),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '1 导入：拖拽 $formats 至此，或选择文件',
+                            textAlign: TextAlign.center,
+                          ),
                           Text(
                             '上限 ${session.info?.maxUploadBytes ?? 104857600} 字节；本地路径拒收时自动回退 multipart。',
                           ),
                           FilledButton.icon(
                             key: const Key('document-import'),
-                            onPressed: () async {
-                              final grant = await const DesktopIntegration()
-                                  .pickDocument();
-                              if (grant != null) await _import(grant);
-                            },
+                            onPressed: _importing
+                                ? null
+                                : () async {
+                                    final grant =
+                                        await (widget.documentPicker?.call() ??
+                                            const DesktopIntegration()
+                                                .pickDocument());
+                                    if (grant != null) await _import(grant);
+                                  },
                             icon: const Icon(Icons.folder_open),
                             label: const Text('选择文件'),
                           ),
@@ -179,15 +419,35 @@ final class _DocumentTranslationPageState
     );
   }
 
-  static Widget _error(Object error) {
-    final feedback = error is ApiErrorDto
-        ? ErrorFeedbackMapper.fromError(error.code)
+  Widget _error(Object error) {
+    final apiError = switch (error) {
+      final ApiException exception => exception.error,
+      final ApiErrorDto dto => dto,
+      _ => null,
+    };
+    final feedback = apiError != null
+        ? ErrorFeedbackMapper.fromError(apiError.code)
         : const ErrorFeedback(
             message: '导入失败，请检查文件与连接。',
             tier: FeedbackTier.inline,
             action: '显式重试',
           );
-    return ErrorFeedbackBanner(feedback: feedback);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ErrorFeedbackBanner(feedback: feedback),
+        if (apiError?.code == ApiErrorCode.E_DOC_NO_TEXT_LAYER)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              key: const Key('retry-advanced-parser'),
+              onPressed: _retryWithAdvancedParser,
+              icon: const Icon(Icons.document_scanner_outlined),
+              label: const Text('改用 OCR / 视觉模型重新解析'),
+            ),
+          ),
+      ],
+    );
   }
 }
 

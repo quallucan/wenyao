@@ -1,7 +1,7 @@
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
 import 'package:ai_translator/features/settings/presentation/provider_panels.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -27,7 +27,11 @@ Future<void> _openCustomProvider(WidgetTester tester) async {
   await tester.tap(find.text('新增 Provider'));
   await tester.pumpAndSettle();
   expect(find.text('选择模型提供商'), findsOneWidget);
-  await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+  await tester.dragUntilVisible(
+    find.text('自定义提供商'),
+    find.byType(ListView).last,
+    const Offset(0, -300),
+  );
   await tester.pumpAndSettle();
   await tester.tap(find.text('自定义提供商'));
   await tester.pumpAndSettle();
@@ -45,9 +49,11 @@ void main() {
   });
 
   test('adapter labels are friendly without changing wire values', () {
-    expect(adapterDisplayLabel(AdapterType.openai_compatible), 'OpenAI 兼容');
+    expect(adapterDisplayLabel(AdapterType.openai_compatible), 'OpenAI兼容');
     expect(adapterDisplayLabel(AdapterType.anthropic), 'Anthropic');
     expect(adapterDisplayLabel(AdapterType.gemini), 'Google Gemini');
+    expect(adapterDisplayLabel(AdapterType.mistral_ocr), 'Mistral OCR（专用）');
+    expect(adapterDisplayLabel(AdapterType.mineru_ocr), 'MinerU 本地 OCR（专用）');
     expect(AdapterType.openai_compatible.name, 'openai_compatible');
   });
 
@@ -65,7 +71,7 @@ void main() {
       );
       await _openCustomProvider(tester);
 
-      expect(find.text('OpenAI 兼容'), findsOneWidget);
+      expect(find.text('OpenAI兼容'), findsOneWidget);
       expect(find.text('本地模型'), findsOneWidget);
       expect(find.text('保存'), findsOneWidget);
       expect(find.text('先保存'), findsNothing);
@@ -146,6 +152,90 @@ void main() {
       tester.widget<TextField>(fields.at(1)).controller!.text,
       'https://api.openai.com/v1',
     );
+  });
+
+  testWidgets('OCR preset pre-fills official adapter, URL, and named models', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      testPage(
+        const ProvidersPanel(),
+        session: readySession(client: MockApiClient()),
+      ),
+    );
+    await tester.tap(find.text('新增 Provider'));
+    await tester.pumpAndSettle();
+    expect(find.text('通用与视觉大模型提供商'), findsOneWidget);
+    await tester.dragUntilVisible(
+      find.text('Mistral OCR（官方专用文档 OCR）'),
+      find.byType(ListView).last,
+      const Offset(0, -300),
+    );
+    await tester.tap(find.text('Mistral OCR（官方专用文档 OCR）'));
+    await tester.pumpAndSettle();
+
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(
+      tester.widget<TextField>(fields.at(1)).controller!.text,
+      'https://api.mistral.ai/v1',
+    );
+    expect(
+      tester.widget<TextField>(fields.at(1)).decoration!.hintText,
+      'https://api.mistral.ai/v1',
+    );
+    expect(find.text('Mistral OCR（专用）'), findsOneWidget);
+    expect(find.text('Mistral OCR Latest'), findsOneWidget);
+  });
+
+  testWidgets('pure OCR routes are exclusive to OCR and prioritized there', (
+    tester,
+  ) async {
+    ProviderDto routeProvider(String id, AdapterType adapter, String modelId) =>
+        _savedProvider(
+          ProviderWrite(
+            name: id,
+            adapterType: adapter,
+            baseUrl: 'https://$id.example/v1',
+            models: [ModelProfile(modelId: modelId, contextWindow: 128000)],
+          ),
+          id,
+        );
+    final providers = [
+      routeProvider('text', AdapterType.openai_compatible, 'gpt-4o-mini'),
+      routeProvider(
+        'vision',
+        AdapterType.openai_compatible,
+        'qwen-vl-ocr-latest',
+      ),
+      routeProvider('pure-ocr', AdapterType.mistral_ocr, 'mistral-ocr-latest'),
+    ];
+    await tester.pumpWidget(
+      testPage(
+        const SingleChildScrollView(child: ScenarioRoutesPanel()),
+        session: readySession(providers: providers),
+      ),
+    );
+    List<Route?> values(String slot) => tester
+        .widget<DropdownButton<Route?>>(find.byKey(Key('route-$slot')))
+        .items!
+        .map((item) => item.value)
+        .toList();
+    for (final slot in ['default', 'word', 'text', 'document', 'vlm']) {
+      expect(
+        values(slot).any((route) => route?.providerId == 'pure-ocr'),
+        isFalse,
+        reason: slot,
+      );
+    }
+    final ocrValues = values('ocr');
+    expect(ocrValues[1]?.providerId, 'pure-ocr');
+    expect(ocrValues[2]?.providerId, 'vision');
+    expect(ocrValues.any((route) => route?.providerId == 'text'), isTrue);
+    expect(find.text('PDF 视觉解析默认模型（VLM）'), findsOneWidget);
+    expect(find.text('PDF 专用 OCR 默认模型'), findsOneWidget);
   });
 
   testWidgets(
