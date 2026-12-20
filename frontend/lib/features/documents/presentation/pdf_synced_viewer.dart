@@ -34,6 +34,10 @@ final class _PdfSyncedViewerState extends ConsumerState<PdfSyncedViewer> {
   final _loading = <int>{};
   final _errors = <int, Object>{};
   final _focusNode = FocusNode(debugLabel: 'PDF synchronized viewer');
+  final _pdfHScrollController = ScrollController();
+  final _pdfVScrollController = ScrollController();
+  final _captionsScrollController = ScrollController();
+  final _bodyScrollController = ScrollController();
   int _currentPage = 1;
   int _generation = 0;
   double _zoom = 1;
@@ -70,7 +74,21 @@ final class _PdfSyncedViewerState extends ConsumerState<PdfSyncedViewer> {
     _generation++;
     _cache.clear();
     _focusNode.dispose();
+    _pdfHScrollController.dispose();
+    _pdfVScrollController.dispose();
+    _captionsScrollController.dispose();
+    _bodyScrollController.dispose();
     super.dispose();
+  }
+
+  void _resetScrollPositions() {
+    for (final controller in [
+      _pdfVScrollController,
+      _captionsScrollController,
+      _bodyScrollController,
+    ]) {
+      if (controller.hasClients) controller.jumpTo(0);
+    }
   }
 
   void _ensurePage(int page, {bool force = false}) {
@@ -122,6 +140,7 @@ final class _PdfSyncedViewerState extends ConsumerState<PdfSyncedViewer> {
       final cached = _cache.remove(page);
       if (cached != null) _cache[page] = cached;
     });
+    _resetScrollPositions();
     _ensurePage(page);
     _ensurePage(page + 1);
   }
@@ -219,18 +238,24 @@ final class _PdfSyncedViewerState extends ConsumerState<PdfSyncedViewer> {
             child: bytes != null
                 ? LayoutBuilder(
                     builder: (context, constraints) => Scrollbar(
+                      controller: _pdfHScrollController,
                       child: SingleChildScrollView(
+                        controller: _pdfHScrollController,
                         scrollDirection: Axis.horizontal,
                         child: SizedBox(
                           width: constraints.maxWidth * _zoom,
-                          child: SingleChildScrollView(
-                            child: Image.memory(
-                              bytes,
-                              key: const Key('pdf-original-page-image'),
-                              semanticLabel: '原 PDF 第 $_currentPage 页',
-                              fit: BoxFit.contain,
-                              filterQuality: FilterQuality.high,
-                              gaplessPlayback: true,
+                          child: Scrollbar(
+                            controller: _pdfVScrollController,
+                            child: SingleChildScrollView(
+                              controller: _pdfVScrollController,
+                              child: Image.memory(
+                                bytes,
+                                key: const Key('pdf-original-page-image'),
+                                semanticLabel: '原 PDF 第 $_currentPage 页',
+                                fit: BoxFit.contain,
+                                filterQuality: FilterQuality.high,
+                                gaplessPlayback: true,
+                              ),
                             ),
                           ),
                         ),
@@ -287,19 +312,30 @@ final class _PdfSyncedViewerState extends ConsumerState<PdfSyncedViewer> {
           _PaneLabel(icon: Icons.translate, label: '第 $_currentPage 页正文译文'),
           if (figures.isEmpty)
             Expanded(
-              child: _PageBodyPane(page: page, isRunning: widget.isRunning),
+              child: _PageBodyPane(
+                page: page,
+                isRunning: widget.isRunning,
+                scrollController: _bodyScrollController,
+              ),
             )
           else
             Expanded(
               child: Column(
                 children: [
-                  Expanded(flex: 1, child: _FigureCaptions(figures: figures)),
+                  Expanded(
+                    flex: 1,
+                    child: _FigureCaptions(
+                      figures: figures,
+                      scrollController: _captionsScrollController,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Expanded(
                     flex: 2,
                     child: _PageBodyPane(
                       page: page,
                       isRunning: widget.isRunning,
+                      scrollController: _bodyScrollController,
                     ),
                   ),
                 ],
@@ -417,14 +453,22 @@ final class _PaneLabel extends StatelessWidget {
 }
 
 final class _PageBodyPane extends StatelessWidget {
-  const _PageBodyPane({required this.page, required this.isRunning});
+  const _PageBodyPane({
+    required this.page,
+    required this.isRunning,
+    required this.scrollController,
+  });
 
   final DocumentPageView? page;
   final bool isRunning;
+  final ScrollController scrollController;
 
   @override
   Widget build(BuildContext context) => Scrollbar(
+    controller: scrollController,
+    thumbVisibility: true,
     child: SingleChildScrollView(
+      controller: scrollController,
       key: const Key('pdf-page-body-pane'),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -474,8 +518,12 @@ final class _PageBodyPane extends StatelessWidget {
 }
 
 final class _FigureCaptions extends StatelessWidget {
-  const _FigureCaptions({required this.figures});
+  const _FigureCaptions({
+    required this.figures,
+    required this.scrollController,
+  });
   final List<FigureCaptionView> figures;
+  final ScrollController scrollController;
 
   @override
   Widget build(BuildContext context) {
@@ -509,7 +557,10 @@ final class _FigureCaptions extends StatelessWidget {
             const SizedBox(height: 8),
             Expanded(
               child: Scrollbar(
+                controller: scrollController,
+                thumbVisibility: true,
                 child: SingleChildScrollView(
+                  controller: scrollController,
                   key: const Key('pdf-page-captions-scroll'),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
