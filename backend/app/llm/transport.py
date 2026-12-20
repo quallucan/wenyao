@@ -152,6 +152,8 @@ class Lease:
     client: httpx.AsyncClient
     proxy: str | None
     no_usage: set[str] = field(default_factory=set)
+    no_thinking: set[str] = field(default_factory=set)
+    max_output_cap: dict[str, int] = field(default_factory=dict)
     count: int = 0
     draining: bool = False
 

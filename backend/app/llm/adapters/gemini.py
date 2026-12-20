@@ -30,7 +30,7 @@ class GeminiAdapter(BaseLLMAdapter):
 
     def payload(self, request, stream):
         p = request.profile
-        return {
+        payload = {
             "systemInstruction": {"parts": [{"text": request.system}]},
             "contents": [
                 {"role": "user" if m.role == "user" else "model", "parts": [{"text": m.content}]}
@@ -42,6 +42,16 @@ class GeminiAdapter(BaseLLMAdapter):
                 "maxOutputTokens": p.max_tokens,
             },
         }
+
+        if not request.thinking_enabled and p.model_id not in self.lease.no_thinking:
+            payload["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+        return payload
+
+    def adapt_rejection(self, model_id, payload, diagnostic, retried):
+        if "thinkingConfig" in payload["generationConfig"] and "thinking" in diagnostic:
+            self.lease.no_thinking.add(model_id)
+            return "thinkingConfig"
+        return None
 
     def consume(self, state, event, data):
         if data.get("promptFeedback", {}).get("blockReason"):

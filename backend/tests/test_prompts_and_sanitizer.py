@@ -26,7 +26,10 @@ def test_layers_and_terms():
         "【<单词语言>】<单词原文>" in w.layers[1]
         and "**释义**：\n1. （<第1个释义的词性>） " in w.layers[1]
     )
-    assert "日语使用假名" in w.layers[1] and "非英语使用宽式IPA" in w.layers[1]
+    assert "英语使用英语音标，日语使用假名，其它语言使用宽式IPA" in w.layers[1]
+    assert w.layers[1].count("英语使用英语音标，日语使用罗马音，其它非英语语言使用宽式IPA") == 2
+    assert "日语译词发音使用罗马音（Romaji）" in w.layers[1]
+    assert "日语使用罗马音（Romaji）" in w.layers[2]
     assert "<原中文单词> -> 【<目标语言>】" in w.layers[1] and "  - 使用场景：（" in w.layers[1]
     assert '"日语"' in w.layers[2] and "\\n{target}" in w.layers[3]
     assert "自旋轨道" in w.layers[3] and not any(s in w.layers[3] for s in ("短", "缺席", "不选"))

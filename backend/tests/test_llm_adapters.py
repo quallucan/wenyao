@@ -97,6 +97,7 @@ async def test_health_check_allows_reasoning_before_ok(profile_limit, expected):
     def handle(request):
         body = json.loads(request.content)
         assert body["stream"] is True and body["max_tokens"] == expected
+        assert body["thinking"] == {"type": "disabled"}
         reasoning = {"choices": [{"index": 0, "delta": {"reasoning_content": "hidden "}}]}
         return sse(*([reasoning] * 24), choice("OK", "stop"), b"data: [DONE]\n\n")
 
@@ -104,6 +105,132 @@ async def test_health_check_allows_reasoning_before_ok(profile_limit, expected):
         result = await obj.health_check(request.profile.model_id)
         assert result.ok and result.stream and result.ttft_ms is not None
         assert obj.provider.models[0].max_tokens == profile_limit
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize(
+    "host,model,effort",
+    [
+        ("api.openai.com", "demo", True),
+        ("api.deepseek.com", "deepseek-flash", False),
+        ("other.example", "o3-mini", True),
+        ("other.example", "gpt-5.1", True),
+        ("other.example", "gpt-6", True),
+        ("api.openai.com.example", "demo", False),
+    ],
+)
+async def test_openai_thinking(enabled, host, model, effort):
+    async with adapter(None, base=f"https://{host}/v1") as (obj, req):
+        profile = req.profile.model_copy(update={"model_id": model})
+        req = req.model_copy(update={"profile": profile, "thinking_enabled": enabled})
+        body = obj.payload(req, True)
+        if effort:
+            assert body["reasoning_effort"] == ("medium" if enabled else "none")
+            assert "thinking" not in body
+        else:
+            assert body["thinking"] == {"type": "enabled" if enabled else "disabled"}
+            assert "reasoning_effort" not in body
+
+
+@pytest.mark.parametrize("limit,budget", [(128, 1024), (4096, 2048), (16384, 4096)])
+async def test_anthropic_thinking(limit, budget):
+    async with adapter(None, "anthropic") as (obj, req):
+        normal = obj.payload(req, False)
+        assert "thinking" not in normal and {"temperature", "top_p"} <= normal.keys()
+        profile = req.profile.model_copy(update={"max_tokens": limit, "context_window": 128000})
+        req = req.model_copy(update={"profile": profile, "thinking_enabled": True})
+        thinking = obj.payload(req, False)
+        assert thinking["thinking"] == {"type": "enabled", "budget_tokens": budget}
+        assert thinking["max_tokens"] == max(limit, budget + 1)
+        assert not {"temperature", "top_p"} & thinking.keys()
+
+
+@pytest.mark.parametrize(
+    "kind,host,field",
+    [
+        ("openai_compatible", "llm.example", "thinking"),
+        ("openai_compatible", "api.openai.com", "reasoning_effort"),
+        ("gemini", "llm.example", "thinkingConfig"),
+    ],
+)
+async def test_thinking_rejected_once_per_model(kind, host, field):
+    calls = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        config = body.get("generationConfig", body)
+        calls.append(config)
+        if len(calls) == 1:
+            assert field in config
+            if kind == "gemini":
+                assert config[field] == {"thinkingBudget": 0}
+            return httpx.Response(400, json={"error": {"message": f"Unknown field {field}"}})
+        assert field not in config
+        if kind == "gemini":
+            return sse(
+                {"candidates": [{"content": {"parts": [{"text": "OK"}]}, "finishReason": "STOP"}]}
+            )
+        return sse(choice("OK", "stop"))
+
+    async with adapter(handle, kind, base=f"https://{host}/v1") as (obj, req):
+        enabled = req.model_copy(update={"thinking_enabled": True})
+        if kind == "gemini":
+            assert field not in obj.payload(enabled, False)["generationConfig"]
+        for request in (req, enabled):
+            assert [c.text async for c in obj.stream_chat(request)] == ["OK", ""]
+        assert obj.lease.no_thinking == {"demo"}
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize(
+    "message,cap",
+    [
+        ("Invalid max_tokens value, the valid range of max_tokens is [1, 8192]", 8192),
+        ("max_tokens must be less than or equal to 3072", 3072),
+        ("max_tokens too large", 6000),
+    ],
+)
+async def test_output_limit_and_thinking_negotiated_independently(message, cap):
+    calls = []
+
+    def handle(request):
+        body = json.loads(request.content)
+        calls.append(body["max_tokens"])
+        if len(calls) == 1:
+            return httpx.Response(400, text=message)
+        if "thinking" in body:
+            return httpx.Response(400, json={"error": {"param": "thinking.type"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}]})
+
+    async with adapter(handle) as (obj, req):
+        profile = req.profile.model_copy(update={"max_tokens": 12000, "context_window": 128000})
+        for p in (profile, profile, req.profile):
+            assert (await obj.complete_chat(req.model_copy(update={"profile": p}))).text == "OK"
+        assert obj.lease.max_output_cap == {"demo": cap}
+        assert profile.max_tokens == 12000
+    assert calls == [12000, cap, cap, cap, min(4096, cap)]
+
+
+@pytest.mark.parametrize(
+    "message,count",
+    [
+        ("bad model", 1),
+        ("max_tokens must be greater than 1", 1),
+        ("max_tokens too large for non-thinking mode", 2),
+    ],
+)
+async def test_rejection_is_bounded(message, count):
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(400, json={"error": {"message": message}})
+
+    async with adapter(handle) as (obj, req):
+        with pytest.raises(AppError) as exc:
+            await obj.complete_chat(req)
+        assert exc.value.code == E.E_LLM_REQUEST_REJECTED
+    assert len(calls) == count
 
 
 async def test_openai_sse_capability_and_pinning():

@@ -84,6 +84,7 @@ class Common(DTO):
     provider_id: U | None = None
     model_id: Name | None = None
     stream: bool = True
+    thinking_enabled: bool = False
 
     @model_validator(mode="after")
     def check(self):

@@ -1,5 +1,7 @@
 import asyncio
 import json
+import os
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -11,6 +13,7 @@ from test_translate_api import setup
 from app.core.config import Config
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
+from app.documents.chunking import estimate
 from app.llm.adapters.base import EMPTY_USAGE, ChatResult
 from app.main import create_app
 from app.platform.secrets import MemorySecretStore
@@ -44,7 +47,10 @@ class Model:
 
 
 @pytest.fixture
-async def model(api, app, samples, monkeypatch):
+async def model(api, app, samples, monkeypatch, request):
+    if hasattr(request, "param"):
+        window, limit = request.param
+        samples[20]["body"]["models"][0].update(context_window=window, max_tokens=limit)
     await setup(api, samples)
     m = Model()
 
@@ -100,7 +106,8 @@ async def test_document_success(api, model, app):
     row = await detail(api, path)
     assert row["snapshot"] == stream[-1][1]["final_text"] and row["status"] == "completed"
     assert row["snapshot"].startswith("【英语】\n\n# A\n\n译文 $x$")
-    assert [p["chunk_index"] for k, p in stream if k == "delta"] == [0, 1]
+    assert [p["chunk_index"] for k, p in stream if k == "delta"] == [0]
+    assert "# B\n\n译文 2." in row["snapshot"]
     assert (await events(api, path, rid + ":1")) == stream[1:]
     assert (
         await api.get(path + "/stream", headers={**headers(), "Last-Event-ID": "x"})
@@ -123,10 +130,30 @@ async def test_document_success(api, model, app):
     assert (await api.get(path, headers=headers())).status_code == 404
 
 
+@pytest.mark.parametrize("override", [{}, {"thinking_enabled": False}])
+async def test_document_thinking_inheritance_and_overrides(api, model, override):
+    path = await upload(api, "Body")
+    model.fail = True
+    await start(api, path, thinking_enabled=True)
+    assert (await events(api, path))[-1][0] == "error"
+    assert all(req.thinking_enabled for req in model.prompts)
+    model.fail = False
+    assert (await api.post(path + "/resume", headers=headers(), json=override)).status_code == 202
+    assert (await events(api, path))[-1][0] == "done"
+    expected = override.get("thinking_enabled", True)
+    assert model.prompts[-1].thinking_enabled is expected
+    chunk_id = (await detail(api, path))["chunks"][0]["chunk_id"]
+    endpoint = f"{path}/chunks/{chunk_id}/retry"
+    for body in ({"thinking_enabled": not expected}, {}):
+        assert (await api.post(endpoint, headers=headers(), json=body)).status_code == 202
+        assert (await events(api, path))[-1][0] == "done"
+        assert model.prompts[-1].thinking_enabled is body.get("thinking_enabled", expected)
+
+
 async def test_pause_resume_retry_cancel(api, model, app):
     path = await upload(api)
     model.gate.clear()
-    rid = await start(api, path, concurrency=1)
+    rid = await start(api, path, concurrency=1, full_context=False)
     await asyncio.wait_for(model.entered.wait(), 4)
     assert (await api.delete(path, headers=headers())).status_code == 409
     assert (
@@ -181,7 +208,7 @@ async def test_pause_resume_retry_cancel(api, model, app):
 async def test_reinforcement_preserves_original(api, model):
     path = await upload(api, "Body $x$.\n\n```python\nx=1\n```")
     model.broken = True
-    await start(api, path)
+    await start(api, path, full_context=False)
     stream = await events(api, path)
     assert [p["code"] for k, p in stream if k == "warning"] == [
         "PLACEHOLDER_RETRY",
@@ -260,6 +287,28 @@ def test_remote_local_forbidden(paths):
             json={"local_path": str(paths.db)},
         )
         assert r.status_code == 403
+
+
+@pytest.mark.parametrize("model", [(128000, 16384), (8192, 4096)], indirect=True)
+async def test_science_pdf_context(api, model):
+    # Opt-in read-only fixture; do not redistribute a user's paper in the test suite.
+    if not os.environ.get("SCIENCE_PDF"):
+        pytest.skip("Set SCIENCE_PDF to the local science.aed4177.pdf fixture")
+    pdf = Path(os.environ["SCIENCE_PDF"])
+    response = await api.post(D, headers=headers(), files={"file": (pdf.name, pdf.read_bytes())})
+    assert response.status_code == 201
+    path = D + "/" + response.json()["doc_id"]
+    await start(api, path, full_context=True)
+    stream = await events(api, path)
+    assert stream[-1][0] == "done", stream[-1][1].get("code")
+    row = await detail(api, path)
+    assert row["status"] == "completed"
+    profile = model.prompts[0].profile
+    if profile.context_window == 128000:
+        assert 1 <= row["total_chunks"] <= 3
+    used = [estimate(req.system + req.messages[0].content) for req in model.prompts]
+    assert max(used) + profile.max_tokens <= profile.context_window * 9 // 10
+    print(profile.context_window, profile.max_tokens, row["total_chunks"], max(used))
 
 
 async def test_real_pdf_response(api, app, model):

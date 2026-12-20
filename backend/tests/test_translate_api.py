@@ -103,6 +103,30 @@ async def test_word_and_text(api, app, samples):
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize("task", ["word", "text"])
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_translation_thinking_and_fallback(api, app, samples, task, enabled):
+    await setup(api, samples, stream=False)
+    calls = []
+
+    def handle(req):
+        payload = json.loads(req.content)
+        calls.append(payload)
+        if len(calls) == 1:
+            assert payload["thinking"] == {"type": "enabled" if enabled else "disabled"}
+            return httpx.Response(400, text="unsupported parameter: thinking")
+        assert "thinking" not in payload
+        return httpx.Response(200, json={"choices": [{"message": {"content": "【英语】 自旋"}}]})
+
+    app.state.mock = handle
+    response = await api.post(
+        T + task,
+        headers=headers(),
+        json={"query": "spin", "thinking_enabled": enabled, "stream": False},
+    )
+    assert response.status_code == 200 and len(calls) == 2
+
+
 async def test_missing_route_unknown_and_invalid(api, app, samples):
     r = await api.post(T + "text", headers=headers(), json={"query": "hi"})
     assert r.status_code == 422 and r.json()["details"]["field"] == "routes"

@@ -28,15 +28,20 @@ class AnthropicAdapter(BaseLLMAdapter):
 
     def payload(self, request, stream):
         p = request.profile
-        return {
+        payload = {
             "model": p.model_id,
             "system": request.system,
             "messages": [m.model_dump() for m in request.messages],
             "max_tokens": p.max_tokens,
-            "temperature": p.temperature,
-            "top_p": p.top_p,
             "stream": stream,
         }
+        if request.thinking_enabled:
+            budget = min(4096, max(1024, p.max_tokens // 2))
+            payload["thinking"] = {"type": "enabled", "budget_tokens": budget}
+            payload["max_tokens"] = max(p.max_tokens, budget + 1)
+        else:
+            payload.update(temperature=p.temperature, top_p=p.top_p)
+        return payload
 
     def consume(self, state, event, data):
         kind = data.get("type", event)

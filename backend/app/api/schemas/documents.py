@@ -100,6 +100,8 @@ class LocalFile(DTO):
 
 
 class Start(DTO):
+    thinking_enabled: bool = False
+    full_context: bool = True
     target_language: Name = "auto"
     source_language: Name = "auto"
     translation_mode: Mode | None = None
@@ -115,11 +117,13 @@ class Start(DTO):
 
 
 class Resume(DTO):
+    thinking_enabled: bool = False
     model_override: Route | None = None
     concurrency: Concurrency | None = None
 
 
 class Retry(DTO):
+    thinking_enabled: bool = False
     model_override: Route | None = None
     extra_prompt: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
 

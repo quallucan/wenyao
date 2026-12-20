@@ -58,7 +58,8 @@ def target_layer(task: Task, target: str, suffix, probe: bool) -> str:
         if task == "word":
             rule += (
                 f"若原词为中文，严格使用 A2 格式输出：<原中文单词> -> 【{label}】"
-                f"（其中所有翻译均须为 {label}，非英语目标发音使用宽式 IPA）；"
+                f"（其中所有翻译均须为 {label}，英语使用英语音标，日语使用罗马音（Romaji），"
+                "其它非英语语言使用宽式 IPA）；"
                 f"若原词为非中文，严格使用 A1 格式输出，但释义内容必须使用 {label} 撰写。"
             )
         elif task == "text":

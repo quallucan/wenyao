@@ -59,7 +59,21 @@ class Adaptive:
 
 
 class Execution:
-    def __init__(self, jobs, doc, chunks, ir, lease, profile, run, cap, retry, extra):
+    def __init__(
+        self,
+        jobs,
+        doc,
+        chunks,
+        ir,
+        lease,
+        profile,
+        run,
+        cap,
+        retry,
+        extra,
+        *,
+        thinking_enabled: bool = False,
+    ):
         self.jobs = jobs
         self.c = jobs.c
         self.uid = doc["doc_id"]
@@ -74,6 +88,7 @@ class Execution:
         self.rid = run.run_id
         self.retry = retry
         self.extra = extra
+        self.thinking_enabled = thinking_enabled
         self.gate = Adaptive(cap)
         self.started = self.c.clock.monotonic()
         self.stop_reason = None
@@ -139,6 +154,7 @@ class Execution:
             task_type="document",
             chunk_id=c["chunk_id"] if c else None,
             stream=False,
+            thinking_enabled=self.thinking_enabled,
         )
 
         async def notify(warning):
