@@ -14,6 +14,7 @@ import 'package:ai_translator/services/sidecar/sidecar_supervisor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:path/path.dart' as p;
 
 import '../helpers/test_app.dart';
 
@@ -31,14 +32,16 @@ class MemorySecretStore implements ClientSecretStore {
 }
 
 final class CrashProcess implements SidecarProcess {
-  CrashProcess(this.pid) {
+  CrashProcess(this.pid, {bool emitReady = true}) {
     stdin = IOSink(input);
     input.stream.listen(inputBytes.addAll);
-    stdoutController.add(
-      utf8.encode(
-        '${jsonEncode({'event': 'ready', 'status': 'ready', 'host': '127.0.0.1', 'port': 50000 + pid - 1000, 'pid': pid, 'api_version': 'v1', 'app_version': '1.0.0', 'version': '1.0.0'})}\n',
-      ),
-    );
+    if (emitReady) {
+      stdoutController.add(
+        utf8.encode(
+          '${jsonEncode({'event': 'ready', 'status': 'ready', 'host': '127.0.0.1', 'port': 50000 + pid - 1000, 'pid': pid, 'api_version': 'v1', 'app_version': '1.0.0', 'version': '1.0.0'})}\n',
+        ),
+      );
+    }
   }
   @override
   final int pid;
@@ -58,13 +61,19 @@ final class CrashProcess implements SidecarProcess {
 }
 
 final class CrashBackend implements SidecarProcessBackend {
+  CrashBackend({this.successfulAttempt = 1});
+  final int successfulAttempt;
   final processes = <CrashProcess>[];
   @override
   Future<SidecarProcess> start(
     String executable,
     List<String> arguments,
   ) async {
-    final process = CrashProcess(1000 + processes.length);
+    final attempt = processes.length + 1;
+    final process = CrashProcess(
+      1000 + processes.length,
+      emitReady: attempt >= successfulAttempt,
+    );
     processes.add(process);
     return process;
   }
@@ -206,6 +215,7 @@ void main() {
           delay: (_) async {},
         ),
         clientFactory: clientFactory,
+        sidecarBinaryResolver: () => const SidecarBinary('backend', []),
       );
       final container = ProviderContainer(
         overrides: [
@@ -241,6 +251,61 @@ void main() {
     },
   );
 
+  test(
+    'cold start recovers when the first Sidecar attempt times out',
+    () async {
+      final temp = Directory.systemTemp.createTempSync('session-cold-start-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final backend = CrashBackend(successfulAttempt: 2);
+      final api = MockApiClient();
+      when(() => api.health()).thenAnswer((_) async => testHealth);
+      when(() => api.systemInfo()).thenAnswer((_) async => testInfo);
+      when(() => api.settings()).thenAnswer((_) async => const SettingsDto());
+      when(() => api.listProviders()).thenAnswer((_) async => []);
+      when(() => api.languageCatalog()).thenAnswer((_) async => testCatalog);
+      when(() => api.listDocuments(limit: 100)).thenAnswer(
+        (_) async => PageResponse<DocumentSummary>(
+          items: const [],
+          total: 0,
+          offset: 0,
+          limit: 100,
+          itemToJson: (value) => value.toJson(),
+        ),
+      );
+      when(() => api.close()).thenAnswer((_) async {});
+      final dependencies = SessionDependencies(
+        bootstrapStore: ClientBootstrapStore(File('${temp.path}/client.json')),
+        secretStore: MemorySecretStore(),
+        supervisorFactory: (_, _) => SidecarSupervisor(
+          backend: backend,
+          executable: 'backend',
+          startupTimeout: const Duration(milliseconds: 30),
+          healthCheck: (_, _) async => testHealth,
+          delay: (_) async {},
+        ),
+        clientFactory: ({required context}) => api,
+        sidecarBinaryResolver: () => const SidecarBinary('backend', []),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(
+            () => SessionController(dependencies: dependencies),
+          ),
+          desktopIntegrationEnabledProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(sessionControllerProvider.notifier).bootstrap();
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.processes, hasLength(2));
+      expect(backend.processes.first.exit.isCompleted, isTrue);
+      expect(
+        container.read(sessionControllerProvider).status,
+        SessionStatus.ready,
+      );
+    },
+  );
+
   test('remote API base preserves root and reverse-proxy subpaths', () {
     expect(
       SessionController.remoteApiBase(Uri.parse('https://lab.example.com'))
@@ -261,25 +326,58 @@ void main() {
     );
   });
 
-  test('sidecar resolver supports bundled relative path and dev environment override', () {
-    final bundled = SidecarBinaryResolver.resolve(
-      environment: const {},
-      resolvedExecutable: r'C:\AI Translator\ai_translator.exe',
-    );
-    expect(bundled.executable, contains('backend'));
-    final custom = SidecarBinaryResolver.resolve(
-      environment: const {
-        'AI_TRANSLATOR_BACKEND_EXE': r'C:\venv\Scripts\python.exe',
-        'AI_TRANSLATOR_BACKEND_ARGS': '-m uvicorn app.main:app --mode sidecar',
-      },
-    );
-    expect(custom.executable, endsWith('python.exe'));
-    expect(custom.arguments, [
-      '-m',
-      'uvicorn',
-      'app.main:app',
-      '--mode',
-      'sidecar',
-    ]);
-  });
+  test(
+    'sidecar resolver supports bundled path and dev environment override',
+    () {
+      final temp = Directory.systemTemp.createTempSync('sidecar-resolver-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final bundledName = Platform.isWindows
+          ? 'ai-translator-backend.exe'
+          : 'ai-translator-backend';
+      final bundledFile = File(p.join(temp.path, 'backend', bundledName))
+        ..createSync(recursive: true);
+      final bundled = SidecarBinaryResolver.resolve(
+        environment: const {},
+        resolvedExecutable: '${temp.path}/ai_translator.exe',
+      );
+      expect(bundled.executable, bundledFile.path);
+      final customFile = File('${temp.path}/python.exe')..createSync();
+      final custom = SidecarBinaryResolver.resolve(
+        environment: {
+          'AI_TRANSLATOR_BACKEND_EXE': customFile.path,
+          'AI_TRANSLATOR_BACKEND_ARGS':
+              '-m uvicorn app.main:app --mode sidecar',
+        },
+      );
+      expect(custom.executable, customFile.path);
+      expect(custom.arguments, [
+        '-m',
+        'uvicorn',
+        'app.main:app',
+        '--mode',
+        'sidecar',
+      ]);
+    },
+  );
+
+  test(
+    'sidecar resolver fails fast with a Chinese missing-binary diagnostic',
+    () {
+      final temp = Directory.systemTemp.createTempSync('sidecar-missing-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      expect(
+        () => SidecarBinaryResolver.resolve(
+          environment: const {},
+          resolvedExecutable: '${temp.path}/ai_translator.exe',
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('未找到本地 Sidecar 后端'), contains('backend')),
+          ),
+        ),
+      );
+    },
+  );
 }

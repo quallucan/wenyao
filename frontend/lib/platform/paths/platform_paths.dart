@@ -19,6 +19,7 @@ final class PlatformPaths {
     Map<String, String>? environment,
     bool? isWindows,
     String? homeDirectory,
+    String? resolvedExecutable,
   }) {
     final env = environment ?? Platform.environment;
     final windows = isWindows ?? Platform.isWindows;
@@ -27,6 +28,18 @@ final class PlatformPaths {
         env['HOME'] ??
         env['USERPROFILE'] ??
         Directory.current.path;
+    final portableRoot = _portableRoot(env, resolvedExecutable);
+    if (portableRoot != null) {
+      final portableData = p.join(portableRoot, 'data');
+      if (_isWritableDirectory(portableData)) {
+        return PlatformPaths(
+          configDirectory: portableData,
+          dataDirectory: portableData,
+          cacheDirectory: p.join(portableData, 'cache'),
+          logDirectory: p.join(portableData, 'logs'),
+        );
+      }
+    }
     if (windows) {
       final roaming = env['APPDATA'] ?? p.join(home, 'AppData', 'Roaming');
       final local = env['LOCALAPPDATA'] ?? p.join(home, 'AppData', 'Local');
@@ -58,6 +71,44 @@ final class PlatformPaths {
       cacheDirectory: p.join(cache, 'workspace'),
       logDirectory: p.join(data, 'logs'),
     );
+  }
+
+  static String? _portableRoot(
+    Map<String, String> environment,
+    String? resolvedExecutable,
+  ) {
+    final override = environment['AI_TRANSLATOR_PORTABLE_DIR']?.trim();
+    if (override != null && override.isNotEmpty) {
+      return p.normalize(p.absolute(override));
+    }
+    final executable = File(resolvedExecutable ?? Platform.resolvedExecutable);
+    final root = executable.parent.path;
+    return File(p.join(root, 'portable.flag')).existsSync()
+        ? p.normalize(p.absolute(root))
+        : null;
+  }
+
+  static bool _isWritableDirectory(String path) {
+    File? probe;
+    try {
+      Directory(path).createSync(recursive: true);
+      probe = File(
+        p.join(
+          path,
+          '.write-test-$pid-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      );
+      probe.writeAsBytesSync(const [], flush: true);
+      return true;
+    } on Object {
+      return false;
+    } finally {
+      try {
+        probe?.deleteSync();
+      } on Object {
+        // A stale probe is harmless; startup still uses the verified paths.
+      }
+    }
   }
 
   Future<void> ensureDirectories() async {

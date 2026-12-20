@@ -19,9 +19,14 @@ final class _BootstrapGateState extends ConsumerState<BootstrapGate> {
     super.didChangeDependencies();
     if (widget.autoStart && !_started) {
       _started = true;
-      Future.microtask(
-        () => ref.read(sessionControllerProvider.notifier).bootstrap(),
-      );
+      Future.microtask(() {
+        final controller = ref.read(sessionControllerProvider.notifier);
+        if (controller.isBootstrapping ||
+            ref.read(sessionControllerProvider).isReady) {
+          return;
+        }
+        controller.bootstrap();
+      });
     }
   }
 

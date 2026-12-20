@@ -44,6 +44,7 @@ final class SidecarSupervisor {
     Future<void> Function(Duration delay)? delay,
     this.autoRestart = true,
     this.additionalArguments = const [],
+    this.startupTimeout = const Duration(seconds: 20),
     this.onSessionRestarted,
     this.onRecoveryFailed,
   }) : _healthCheck = healthCheck ?? _defaultHealth,
@@ -58,6 +59,7 @@ final class SidecarSupervisor {
   final Future<void> Function(Duration) _delay;
   final bool autoRestart;
   final List<String> additionalArguments;
+  final Duration startupTimeout;
   SidecarSessionRestarted? onSessionRestarted;
   SidecarRecoveryFailed? onRecoveryFailed;
   static const backoff = <Duration>[
@@ -113,11 +115,21 @@ final class SidecarSupervisor {
       _process = process;
       process.stdin.add(ascii.encode('$token\n'));
       await process.stdin.flush().timeout(_remaining(stopwatch));
-      _captureStderr(process);
-      final line = await process.stdout
+      final stderrDone = _captureStderr(process);
+      final readyLine = process.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .first
+          .first;
+      Future<String> exitBeforeReady() async {
+        final exitCode = await process!.exitCode;
+        await stderrDone;
+        final diagnostic = _stderr.isEmpty ? 'stderr 为空。' : 'stderr：$_stderr';
+        throw StateError(
+          'Sidecar 在 ready 握手前退出（exitCode=$exitCode）。$diagnostic',
+        );
+      }
+
+      final line = await Future.any<String>([readyLine, exitBeforeReady()])
           .timeout(_remaining(stopwatch));
       final beacon = ReadyBeaconParser.parse(
         line,
@@ -206,8 +218,10 @@ final class SidecarSupervisor {
       await _shutdown(
         session.baseUri,
         session.token,
-      ).timeout(_remaining(stopwatch, 3));
-      await process.exitCode.timeout(_remaining(stopwatch, 3));
+      ).timeout(_remaining(stopwatch, const Duration(seconds: 3)));
+      await process.exitCode.timeout(
+        _remaining(stopwatch, const Duration(seconds: 3)),
+      );
     } on Object {
       await backend.killTree(process);
     } finally {
@@ -220,16 +234,28 @@ final class SidecarSupervisor {
     }
   }
 
-  void _captureStderr(SidecarProcess process) {
-    process.stderr.transform(utf8.decoder).listen((chunk) {
-      _stderr = (_stderr + ClientLogSink.redact(chunk))
-          .clamp(0, 16384)
-          .toString();
-    }, onError: (_) {});
+  Future<void> _captureStderr(SidecarProcess process) {
+    final done = Completer<void>();
+    process.stderr
+        .transform(utf8.decoder)
+        .listen(
+          (chunk) {
+            _stderr = (_stderr + ClientLogSink.redact(chunk))
+                .clamp(0, 16384)
+                .toString();
+          },
+          onError: (_) {
+            if (!done.isCompleted) done.complete();
+          },
+          onDone: () {
+            if (!done.isCompleted) done.complete();
+          },
+        );
+    return done.future;
   }
 
-  static Duration _remaining(Stopwatch stopwatch, [int seconds = 10]) {
-    final remaining = Duration(seconds: seconds) - stopwatch.elapsed;
+  Duration _remaining(Stopwatch stopwatch, [Duration? total]) {
+    final remaining = (total ?? startupTimeout) - stopwatch.elapsed;
     if (remaining <= Duration.zero)
       throw TimeoutException('Sidecar deadline exceeded');
     return remaining;
