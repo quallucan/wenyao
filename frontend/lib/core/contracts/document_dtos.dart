@@ -1,5 +1,6 @@
 import 'package:ai_translator/core/contracts/error_dtos.dart';
 import 'package:ai_translator/core/contracts/json_utils.dart';
+import 'package:ai_translator/core/contracts/pdf_parser_mode.dart';
 import 'package:ai_translator/core/contracts/translation_dtos.dart';
 
 enum DocumentFormat { pdf, docx, markdown, txt, latex }
@@ -524,16 +525,45 @@ final class DocumentDetail extends DocumentOverview {
 }
 
 final class LocalFileRequest extends JsonDto {
-  const LocalFileRequest(this.localPath);
+  const LocalFileRequest(this.localPath, {this.pdfParser, this.parserRoute});
   final String localPath;
+  final PdfParserMode? pdfParser;
+  final Route? parserRoute;
   factory LocalFileRequest.fromJson(Json json) {
-    checkKeys(json, required: {'local_path'});
-    return LocalFileRequest(stringValue(json['local_path']));
+    checkKeys(
+      json,
+      required: {'local_path'},
+      optional: {'pdf_parser', 'parser_route'},
+    );
+    return LocalFileRequest(
+      stringValue(json['local_path']),
+      pdfParser: json['pdf_parser'] == null
+          ? null
+          : enumValue(json['pdf_parser'], PdfParserMode.values),
+      parserRoute: json['parser_route'] == null
+          ? null
+          : Route.fromJson(jsonMap(json['parser_route'])),
+    );
   }
-  LocalFileRequest copyWith({String? localPath}) =>
-      LocalFileRequest(localPath ?? this.localPath);
+  LocalFileRequest copyWith({
+    String? localPath,
+    Object? pdfParser = undefined,
+    Object? parserRoute = undefined,
+  }) => LocalFileRequest(
+    localPath ?? this.localPath,
+    pdfParser: pdfParser == undefined
+        ? this.pdfParser
+        : pdfParser as PdfParserMode?,
+    parserRoute: parserRoute == undefined
+        ? this.parserRoute
+        : parserRoute as Route?,
+  );
   @override
-  Json toJson() => {'local_path': localPath};
+  Json toJson() => {
+    'local_path': localPath,
+    if (pdfParser != null) 'pdf_parser': pdfParser!.name,
+    if (parserRoute != null) 'parser_route': parserRoute!.toJson(),
+  };
 }
 
 final class DocumentStartRequest extends JsonDto {

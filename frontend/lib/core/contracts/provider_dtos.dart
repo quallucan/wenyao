@@ -1,7 +1,13 @@
 import 'package:ai_translator/core/contracts/error_dtos.dart';
 import 'package:ai_translator/core/contracts/json_utils.dart';
 
-enum AdapterType { openai_compatible, anthropic, gemini }
+enum AdapterType {
+  openai_compatible,
+  anthropic,
+  gemini,
+  mistral_ocr,
+  mineru_ocr,
+}
 
 enum ProxyMode { direct, system, manual }
 

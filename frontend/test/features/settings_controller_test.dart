@@ -38,13 +38,15 @@ void main() {
     registerFallbackValue(const ProviderTestRequest('fallback'));
   });
 
-  test('five-slot route validation requires complete provider/model pairs and distinct fallback', () {
+  test('seven-slot route validation requires complete provider/model pairs and distinct fallback', () {
     final providers = [provider(), provider(id: 'p2', model: 'm2')];
     final routes = RoutesConfig(
       defaultRoute: const Route(providerId: 'p1', modelId: 'm1'),
       word: const Route(providerId: 'p1', modelId: 'm1'),
       text: const Route(providerId: 'p2', modelId: 'm2'),
       document: const Route(providerId: 'p2', modelId: 'm2'),
+      vlm: const Route(providerId: 'p2', modelId: 'm2'),
+      ocr: const Route(providerId: 'p2', modelId: 'm2'),
       quotaFallback: const Route(providerId: 'p2', modelId: 'm2'),
     );
     expect(

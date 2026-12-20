@@ -142,6 +142,34 @@ void main() {
     );
     expect(last('/documents').receiveTimeout, const Duration(seconds: 150));
 
+    await client.importDocument(
+      localFile: LocalFileRequest(r'C:\Papers\a.pdf'),
+      pdfParser: PdfParserMode.vlm,
+      parserRoute: const Route(providerId: 'vision', modelId: 'qwen-vl-max'),
+    );
+    expect(last('/documents').receiveTimeout, const Duration(seconds: 300));
+    expect((last('/documents').data as Map)['pdf_parser'], 'vlm');
+    expect((last('/documents').data as Map)['parser_route'], {
+      'provider_id': 'vision',
+      'model_id': 'qwen-vl-max',
+    });
+
+    final upload = FormData();
+    await client.importDocument(
+      multipart: upload,
+      pdfParser: PdfParserMode.ocr,
+      parserRoute: const Route(
+        providerId: 'ocr',
+        modelId: 'mistral-ocr-latest',
+      ),
+    );
+    expect(last('/documents').receiveTimeout, const Duration(seconds: 300));
+    expect(Map.fromEntries(upload.fields), {
+      'pdf_parser': 'ocr',
+      'parser_provider_id': 'ocr',
+      'parser_model_id': 'mistral-ocr-latest',
+    });
+
     await client.exportDocument(
       'doc',
       const DocumentExportRequest(format: ExportFormat.pdf),

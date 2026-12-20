@@ -35,6 +35,9 @@ void main() {
   late MockApiClient api;
   setUpAll(() {
     registerFallbackValue(LocalFileRequest('fallback'));
+    registerFallbackValue(
+      const Route(providerId: 'fallback', modelId: 'fallback'),
+    );
     registerFallbackValue(FormData());
   });
   setUp(() {
@@ -80,6 +83,54 @@ void main() {
         throwsArgumentError,
       );
       expect(() => broker.importSelected(grant), throwsStateError);
+    },
+  );
+
+  test(
+    '403 multipart fallback preserves the selected OCR parser route',
+    () async {
+      LocalFileRequest? local;
+      when(() => api.importDocument(localFile: any(named: 'localFile')))
+          .thenAnswer((invocation) {
+            local = invocation.namedArguments[#localFile] as LocalFileRequest;
+            throw ApiException(
+              'forbidden',
+              statusCode: 403,
+              error: ApiErrorDto(
+                code: ApiErrorCode.E_AUTH_FORBIDDEN,
+                message: 'forbidden',
+                retryable: false,
+                requestId: '00000000-0000-4000-8000-000000000001',
+              ),
+            );
+          });
+      PdfParserMode? parser;
+      Route? route;
+      when(
+        () => api.importDocument(
+          multipart: any(named: 'multipart'),
+          pdfParser: any(named: 'pdfParser'),
+          parserRoute: any(named: 'parserRoute'),
+        ),
+      ).thenAnswer((invocation) async {
+        parser = invocation.namedArguments[#pdfParser] as PdfParserMode?;
+        route = invocation.namedArguments[#parserRoute] as Route?;
+        return overview();
+      });
+      const expected = Route(providerId: 'ocr', modelId: 'mineru-pipeline');
+      final broker = LocalFileAccessBroker(
+        apiClient: api,
+        mode: BackendMode.sidecar,
+      );
+      await broker.importSelected(
+        DesktopIntegration().trackPicker(selected.path),
+        pdfParser: PdfParserMode.ocr,
+        parserRoute: expected,
+      );
+      expect(local?.pdfParser, PdfParserMode.ocr);
+      expect(local?.parserRoute, expected);
+      expect(parser, PdfParserMode.ocr);
+      expect(route, expected);
     },
   );
 

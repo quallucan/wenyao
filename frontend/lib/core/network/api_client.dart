@@ -150,19 +150,50 @@ class ApiClient {
   Future<DocumentOverview> importDocument({
     LocalFileRequest? localFile,
     FormData? multipart,
+    PdfParserMode? pdfParser,
+    Route? parserRoute,
   }) {
     if ((localFile == null) == (multipart == null))
       throw ArgumentError('Supply exactly one document source');
     if (context.mode == BackendMode.remote && localFile != null) {
       throw ArgumentError('Remote mode permits multipart only');
     }
+    final effectiveParser = pdfParser ?? localFile?.pdfParser;
+    final effectiveRoute = parserRoute ?? localFile?.parserRoute;
+    final effectiveLocalFile = localFile?.copyWith(
+      pdfParser: effectiveParser,
+      parserRoute: effectiveRoute,
+    );
+    if (multipart != null) {
+      multipart.fields.removeWhere(
+        (field) => const {
+          'pdf_parser',
+          'parser_provider_id',
+          'parser_model_id',
+        }.contains(field.key),
+      );
+      if (effectiveParser != null) {
+        multipart.fields.add(MapEntry('pdf_parser', effectiveParser.name));
+      }
+      if (effectiveRoute != null) {
+        multipart.fields.addAll([
+          MapEntry('parser_provider_id', effectiveRoute.providerId),
+          MapEntry('parser_model_id', effectiveRoute.modelId),
+        ]);
+      }
+    }
+    final advancedParsing =
+        effectiveParser == PdfParserMode.vlm ||
+        effectiveParser == PdfParserMode.ocr;
     return _json(
       'POST',
       '/documents',
       DocumentOverview.fromJson,
-      body: localFile?.toJson() ?? multipart,
+      body: effectiveLocalFile?.toJson() ?? multipart,
       success: const {201},
-      options: context.options(receiveTimeout: const Duration(seconds: 150)),
+      options: context.options(
+        receiveTimeout: Duration(seconds: advancedParsing ? 300 : 150),
+      ),
     );
   }
 

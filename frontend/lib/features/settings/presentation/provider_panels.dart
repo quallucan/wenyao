@@ -1,4 +1,5 @@
 import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:ai_translator/core/routing/route_options.dart';
 import 'package:ai_translator/core/widgets/error_feedback.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
@@ -6,9 +7,11 @@ import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 String adapterDisplayLabel(AdapterType adapter) => switch (adapter) {
-  AdapterType.openai_compatible => 'OpenAI 兼容',
+  AdapterType.openai_compatible => 'OpenAI兼容',
   AdapterType.anthropic => 'Anthropic',
   AdapterType.gemini => 'Google Gemini',
+  AdapterType.mistral_ocr => 'Mistral OCR（专用）',
+  AdapterType.mineru_ocr => 'MinerU 本地 OCR（专用）',
 };
 
 String proxyModeDisplayLabel(ProxyMode mode) => switch (mode) {
@@ -29,11 +32,15 @@ final class ProviderPreset {
     required this.baseUrl,
     required this.adapter,
     required this.isLocal,
+    this.models = const [],
+    this.modelDisplayNames = const {},
   });
   final String name;
   final String baseUrl;
   final AdapterType adapter;
   final bool isLocal;
+  final List<ModelProfile> models;
+  final Map<String, String> modelDisplayNames;
 }
 
 const providerPresets = <ProviderPreset>[
@@ -93,6 +100,86 @@ const providerPresets = <ProviderPreset>[
   ),
 ];
 
+const ocrProviderPresets = <ProviderPreset>[
+  ProviderPreset(
+    name: 'SiliconFlow DeepSeek-OCR（硅基流动）',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+    models: [
+      ModelProfile(modelId: 'deepseek-ai/DeepSeek-OCR', contextWindow: 128000),
+      ModelProfile(
+        modelId: 'Qwen/Qwen2.5-VL-72B-Instruct',
+        contextWindow: 128000,
+      ),
+    ],
+    modelDisplayNames: {
+      'deepseek-ai/DeepSeek-OCR': 'DeepSeek-OCR',
+      'Qwen/Qwen2.5-VL-72B-Instruct': 'Qwen2.5-VL 72B',
+    },
+  ),
+  ProviderPreset(
+    name: 'Mistral OCR（官方专用文档 OCR）',
+    baseUrl: 'https://api.mistral.ai/v1',
+    adapter: AdapterType.mistral_ocr,
+    isLocal: false,
+    models: [
+      ModelProfile(modelId: 'mistral-ocr-latest', contextWindow: 128000),
+    ],
+    modelDisplayNames: {'mistral-ocr-latest': 'Mistral OCR Latest'},
+  ),
+  ProviderPreset(
+    name: '阿里云百炼 Qwen-VL-OCR',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+    models: [
+      ModelProfile(modelId: 'qwen-vl-ocr-latest', contextWindow: 128000),
+      ModelProfile(modelId: 'qwen-vl-max-latest', contextWindow: 128000),
+    ],
+    modelDisplayNames: {
+      'qwen-vl-ocr-latest': 'Qwen-VL-OCR',
+      'qwen-vl-max-latest': 'Qwen-VL-Max',
+    },
+  ),
+  ProviderPreset(
+    name: '智谱 GLM-OCR / 视觉平台',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    adapter: AdapterType.openai_compatible,
+    isLocal: false,
+    models: [
+      ModelProfile(modelId: 'glm-4v-flash', contextWindow: 128000),
+      ModelProfile(modelId: 'glm-4v-plus', contextWindow: 128000),
+    ],
+    modelDisplayNames: {
+      'glm-4v-flash': 'GLM-4V Flash',
+      'glm-4v-plus': 'GLM-4V Plus',
+    },
+  ),
+  ProviderPreset(
+    name: 'Ollama 本地 OCR（隐私离线）',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    adapter: AdapterType.openai_compatible,
+    isLocal: true,
+    models: [
+      ModelProfile(modelId: 'deepseek-ocr', contextWindow: 128000),
+      ModelProfile(modelId: 'qwen2.5vl:7b', contextWindow: 128000),
+    ],
+    modelDisplayNames: {
+      'deepseek-ocr': 'DeepSeek-OCR (本地)',
+      'qwen2.5vl:7b': 'Qwen2.5-VL 7B (本地)',
+    },
+  ),
+  ProviderPreset(
+    name: 'MinerU 本地 PDF OCR（隐私离线）',
+    baseUrl: 'http://127.0.0.1:8000',
+    adapter: AdapterType.mineru_ocr,
+    isLocal: true,
+    models: [ModelProfile(modelId: 'mineru-pipeline', contextWindow: 128000)],
+    modelDisplayNames: {'mineru-pipeline': 'MinerU Pipeline'},
+  ),
+];
+
 const customProviderPreset = ProviderPreset(
   name: '',
   baseUrl: '',
@@ -113,6 +200,10 @@ final class ProvidersPanel extends ConsumerWidget {
           height: 560,
           child: ListView(
             children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text('通用与视觉大模型提供商'),
+              ),
               for (final preset in providerPresets)
                 ListTile(
                   title: Text(preset.name),
@@ -120,6 +211,22 @@ final class ProvidersPanel extends ConsumerWidget {
                   onTap: () => Navigator.of(dialogContext).pop(preset),
                 ),
               const Divider(),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text('预配置 OCR 专用模型提供商（一键填入官方地址与预置 OCR 模型）'),
+              ),
+              for (final preset in ocrProviderPresets)
+                ListTile(
+                  leading: const Icon(Icons.document_scanner_outlined),
+                  title: Text(preset.name),
+                  subtitle: Text(preset.baseUrl),
+                  onTap: () => Navigator.of(dialogContext).pop(preset),
+                ),
+              const Divider(),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Text('自定义提供商（手动填写）'),
+              ),
               ListTile(
                 leading: const Icon(Icons.tune),
                 title: const Text('自定义提供商'),
@@ -355,20 +462,18 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     isLocal = widget.original?.isLocal ?? preset?.isLocal ?? false;
     enabled = widget.original?.enabled ?? true;
     proxyMode = widget.original?.proxy?.mode ?? ProxyMode.direct;
-    modelProfiles = [...?widget.original?.models];
-    displayNames = {
-      for (final model in modelProfiles)
-        if (ref
-                .read(sessionControllerProvider.notifier)
-                .modelDisplayName(
-                  savedProvider?.providerId ?? '',
-                  model.modelId,
-                ) !=
-            model.modelId)
-          model.modelId: ref
-              .read(sessionControllerProvider.notifier)
-              .modelDisplayName(savedProvider!.providerId, model.modelId),
-    };
+    modelProfiles = [...?widget.original?.models, ...?preset?.models];
+    displayNames = {...?preset?.modelDisplayNames};
+    if (widget.original != null) {
+      for (final model in modelProfiles) {
+        final displayName = ref
+            .read(sessionControllerProvider.notifier)
+            .modelDisplayName(savedProvider!.providerId, model.modelId);
+        if (displayName != model.modelId) {
+          displayNames[model.modelId] = displayName;
+        }
+      }
+    }
   }
 
   @override
@@ -380,11 +485,19 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
   }
 
   String get baseUrlHint {
+    if (adapter == AdapterType.mistral_ocr) {
+      return 'https://api.mistral.ai/v1';
+    }
+    if (adapter == AdapterType.mineru_ocr) {
+      return 'http://127.0.0.1:8000';
+    }
     if (isLocal) return 'http://127.0.0.1:11434/v1';
     return switch (adapter) {
       AdapterType.openai_compatible => 'https://api.openai.com/v1',
       AdapterType.anthropic => 'https://api.anthropic.com/v1',
       AdapterType.gemini => 'https://generativelanguage.googleapis.com/v1beta',
+      AdapterType.mistral_ocr => 'https://api.mistral.ai/v1',
+      AdapterType.mineru_ocr => 'http://127.0.0.1:8000',
     };
   }
 
@@ -647,8 +760,9 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
               controller: apiKey,
               obscureText: true,
               maxLength: 4096,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'API Key（空白=省略保留；不会回填）',
+                helperText: isLocal ? '本机服务可留空' : null,
               ),
             ),
             if (savedProvider?.hasApiKey == true)
@@ -1115,6 +1229,8 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
       'word': '词典查询默认模型',
       'text': '文本翻译默认模型',
       'document': '文档翻译默认模型',
+      'vlm': 'PDF 视觉解析默认模型（VLM）',
+      'ocr': 'PDF 专用 OCR 默认模型',
       'quota_fallback': '额度耗尽备用模型',
     };
     return Column(
@@ -1129,6 +1245,8 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
           'word',
           'text',
           'document',
+          'vlm',
+          'ocr',
           'quota_fallback',
         ])
           Card(
@@ -1140,12 +1258,15 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
                   Expanded(
                     flex: 2,
                     child: DropdownButton<Route?>(
+                      key: Key('route-$slot'),
                       isExpanded: true,
                       value: switch (slot) {
                         'default' => settings.routes.defaultRoute,
                         'word' => settings.routes.word,
                         'text' => settings.routes.text,
                         'document' => settings.routes.document,
+                        'vlm' => settings.routes.vlm,
+                        'ocr' => settings.routes.ocr,
                         _ => settings.routes.quotaFallback,
                       },
                       items: [
@@ -1153,17 +1274,17 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
                           value: null,
                           child: Text('未绑定'),
                         ),
-                        for (final provider in providers)
-                          for (final model in provider.models)
-                            DropdownMenuItem<Route?>(
-                              value: Route(
-                                providerId: provider.providerId,
-                                modelId: model.modelId,
-                              ),
-                              child: Text(
-                                '${provider.name} / ${ref.read(sessionControllerProvider.notifier).modelDisplayName(provider.providerId, model.modelId)} · ${provider.isLocal ? '本地模型' : '外部'}',
-                              ),
+                        for (final option in routeModelOptions(
+                          providers,
+                          includePureOcr: slot == 'ocr',
+                          prioritizeOcr: slot == 'ocr',
+                        ))
+                          DropdownMenuItem<Route?>(
+                            value: option.route,
+                            child: Text(
+                              '${option.provider.name} / ${ref.read(sessionControllerProvider.notifier).modelDisplayName(option.provider.providerId, option.model.modelId)} · ${option.provider.isLocal ? '本地模型' : '外部'}',
                             ),
+                          ),
                       ],
                       onChanged: (route) => ref
                           .read(settingsControllerProvider.notifier)

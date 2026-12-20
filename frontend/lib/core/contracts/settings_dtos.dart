@@ -1,7 +1,10 @@
 import 'package:ai_translator/core/contracts/document_dtos.dart';
 import 'package:ai_translator/core/contracts/json_utils.dart';
+import 'package:ai_translator/core/contracts/pdf_parser_mode.dart';
 import 'package:ai_translator/core/contracts/provider_dtos.dart';
 import 'package:ai_translator/core/contracts/translation_dtos.dart';
+
+export 'package:ai_translator/core/contracts/pdf_parser_mode.dart';
 
 final class RoutesConfig extends JsonDto {
   const RoutesConfig({
@@ -9,18 +12,34 @@ final class RoutesConfig extends JsonDto {
     this.word,
     this.text,
     this.document,
+    this.vlm,
+    this.ocr,
     this.quotaFallback,
+    this._vlmPresent = false,
+    this._ocrPresent = false,
   });
   final Route? defaultRoute;
   final Route? word;
   final Route? text;
   final Route? document;
+  final Route? vlm;
+  final Route? ocr;
   final Route? quotaFallback;
+  final bool _vlmPresent;
+  final bool _ocrPresent;
   factory RoutesConfig.fromJson(Json json) {
     checkKeys(
       json,
       required: const {},
-      optional: {'default', 'word', 'text', 'document', 'quota_fallback'},
+      optional: {
+        'default',
+        'word',
+        'text',
+        'document',
+        'vlm',
+        'ocr',
+        'quota_fallback',
+      },
     );
     Route? decode(String key) =>
         json[key] == null ? null : Route.fromJson(jsonMap(json[key]));
@@ -29,7 +48,11 @@ final class RoutesConfig extends JsonDto {
       word: decode('word'),
       text: decode('text'),
       document: decode('document'),
+      vlm: decode('vlm'),
+      ocr: decode('ocr'),
       quotaFallback: decode('quota_fallback'),
+      vlmPresent: json.containsKey('vlm'),
+      ocrPresent: json.containsKey('ocr'),
     );
   }
   RoutesConfig copyWith({
@@ -37,6 +60,8 @@ final class RoutesConfig extends JsonDto {
     Object? word = undefined,
     Object? text = undefined,
     Object? document = undefined,
+    Object? vlm = undefined,
+    Object? ocr = undefined,
     Object? quotaFallback = undefined,
   }) => RoutesConfig(
     defaultRoute: defaultRoute == undefined
@@ -45,9 +70,13 @@ final class RoutesConfig extends JsonDto {
     word: word == undefined ? this.word : word as Route?,
     text: text == undefined ? this.text : text as Route?,
     document: document == undefined ? this.document : document as Route?,
+    vlm: vlm == undefined ? this.vlm : vlm as Route?,
+    ocr: ocr == undefined ? this.ocr : ocr as Route?,
     quotaFallback: quotaFallback == undefined
         ? this.quotaFallback
         : quotaFallback as Route?,
+    vlmPresent: vlm != undefined || _vlmPresent,
+    ocrPresent: ocr != undefined || _ocrPresent,
   );
   @override
   Json toJson() => {
@@ -55,6 +84,8 @@ final class RoutesConfig extends JsonDto {
     'word': word?.toJson(),
     'text': text?.toJson(),
     'document': document?.toJson(),
+    if (_vlmPresent || vlm != null) 'vlm': vlm?.toJson(),
+    if (_ocrPresent || ocr != null) 'ocr': ocr?.toJson(),
     'quota_fallback': quotaFallback?.toJson(),
   };
 }
@@ -140,6 +171,8 @@ final class UiPreferences extends JsonDto {
 final class SettingsDto extends JsonDto {
   const SettingsDto({
     this.routes = const RoutesConfig(),
+    this.pdfParser = PdfParserMode.local_text,
+    this._pdfParserPresent = false,
     this.translationMode = TranslationMode.academic_research,
     this.customPrompt = '',
     this.strictness = Strictness.strict,
@@ -158,6 +191,8 @@ final class SettingsDto extends JsonDto {
     this.purgeUpload = true,
   });
   final RoutesConfig routes;
+  final PdfParserMode pdfParser;
+  final bool _pdfParserPresent;
   final TranslationMode translationMode;
   final String customPrompt;
   final Strictness strictness;
@@ -177,6 +212,7 @@ final class SettingsDto extends JsonDto {
 
   static const keys = {
     'routes',
+    'pdf_parser',
     'translation_mode',
     'custom_prompt',
     'strictness',
@@ -201,6 +237,10 @@ final class SettingsDto extends JsonDto {
       routes: json['routes'] == null
           ? const RoutesConfig()
           : RoutesConfig.fromJson(jsonMap(json['routes'])),
+      pdfParser: json['pdf_parser'] == null
+          ? PdfParserMode.local_text
+          : enumValue(json['pdf_parser'], PdfParserMode.values),
+      pdfParserPresent: json.containsKey('pdf_parser'),
       translationMode: json['translation_mode'] == null
           ? TranslationMode.academic_research
           : enumValue(json['translation_mode'], TranslationMode.values),
@@ -252,6 +292,7 @@ final class SettingsDto extends JsonDto {
 
   SettingsDto copyWith({
     RoutesConfig? routes,
+    PdfParserMode? pdfParser,
     TranslationMode? translationMode,
     String? customPrompt,
     Strictness? strictness,
@@ -270,6 +311,8 @@ final class SettingsDto extends JsonDto {
     bool? purgeUpload,
   }) => SettingsDto(
     routes: routes ?? this.routes,
+    pdfParser: pdfParser ?? this.pdfParser,
+    pdfParserPresent: pdfParser != null || _pdfParserPresent,
     translationMode: translationMode ?? this.translationMode,
     customPrompt: customPrompt ?? this.customPrompt,
     strictness: strictness ?? this.strictness,
@@ -306,6 +349,8 @@ final class SettingsDto extends JsonDto {
   @override
   Json toJson() => {
     'routes': routes.toJson(),
+    if (_pdfParserPresent || pdfParser != PdfParserMode.local_text)
+      'pdf_parser': pdfParser.name,
     'translation_mode': translationMode.name,
     'custom_prompt': customPrompt,
     'strictness': strictness.name,
@@ -343,6 +388,8 @@ final class SettingsPatch extends JsonDto {
             entry.key != 'word' &&
             entry.key != 'text' &&
             entry.key != 'document' &&
+            entry.key != 'vlm' &&
+            entry.key != 'ocr' &&
             entry.key != 'quota_fallback' &&
             entry.key != 'url') {
           throw FormatException('${entry.key} is not nullable');
@@ -355,6 +402,8 @@ final class SettingsPatch extends JsonDto {
             'word',
             'text',
             'document',
+            'vlm',
+            'ocr',
             'quota_fallback',
           },
           'ui' => const {
@@ -371,6 +420,8 @@ final class SettingsPatch extends JsonDto {
           'word' ||
           'text' ||
           'document' ||
+          'vlm' ||
+          'ocr' ||
           'quota_fallback' => const {'provider_id', 'model_id'},
           _ => throw FormatException('${entry.key} is not an object'),
         };

@@ -19,7 +19,11 @@ final class DocumentListController extends Notifier<List<DocumentSummary>> {
         .copyWith(documents: page.items);
   }
 
-  Future<DocumentOverview> importSelected(LocalFileGrant grant) async {
+  Future<DocumentOverview> importSelected(
+    LocalFileGrant grant, {
+    PdfParserMode? pdfParser,
+    Route? parserRoute,
+  }) async {
     final session = ref.read(sessionControllerProvider);
     final client = session.client;
     if (client == null) throw StateError('后端尚未连接');
@@ -29,7 +33,11 @@ final class DocumentListController extends Notifier<List<DocumentSummary>> {
           ? BackendMode.remote
           : BackendMode.sidecar,
     );
-    final overview = await broker.importSelected(grant);
+    final overview = await broker.importSelected(
+      grant,
+      pdfParser: pdfParser,
+      parserRoute: parserRoute,
+    );
     ref
         .read(documentJobControllerProvider(overview.docId).notifier)
         .setOverview(overview);
