@@ -11,7 +11,7 @@ from app.api.schemas.common import Done, Error, Usage
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.core.types import DTO, Name
-from app.documents.chunking import chains, context, estimate, memory, visible_text
+from app.documents.chunking import bisect_refs, chains, context, estimate, memory, visible_text
 from app.documents.protection import protect
 from app.export.markdown import TAG, MarkdownAssembler
 from app.llm.adapters.base import EMPTY_USAGE, ChatRequest
@@ -19,6 +19,14 @@ from app.prompts.assembler import PromptAssembler
 from app.prompts.sanitizer import StreamingFormatSanitizer
 
 FINISHED = {"completed", "preserved"}
+
+
+def combined_usage(items):
+    usage = {}
+    for field in Usage.model_fields:
+        values = [getattr(item, field) for item in items]
+        usage[field] = sum(values) if values and None not in values else None
+    return Usage(**usage)
 
 
 class Probe(DTO):
@@ -264,17 +272,55 @@ class Execution:
             await self.persist()
 
     async def translate(self, c, previous):
-        cfg = self.cfg
-        p = protect(self.ir, c["block_refs_json"])
-        if p.source != c["source_markdown"] or not p.matches_mapping(
-            c["protected_placeholders_json"]
-        ):
+        refs = c["block_refs_json"]
+        p = protect(self.ir, refs)
+        compact = p.matches_mapping(c["protected_placeholders_json"])
+        if not compact:
+            # Jobs saved before compact inline masking must retain their original IDs.
+            p = protect(self.ir, refs, compact=False)
+            if not p.matches_mapping(c["protected_placeholders_json"]):
+                raise AppError(E.E_DOC_PARSE_FAILED)
+        if p.source != c["source_markdown"]:
             raise AppError(E.E_DOC_PARSE_FAILED)
+        return await self.translate_slice(c, previous, refs, p, compact, 0)
+
+    async def translate_slice(self, c, previous, refs, p, compact, depth):
         if p.pure:
             return p.source, "completed", EMPTY_USAGE, []
+        b = self.ir.blocks[refs[0]["block_id"] - 1]
+        try:
+            result = await self.attempt_slice(c, previous, p, b)
+            if result[1] == "completed":
+                return result
+            halves = bisect_refs(self.ir, refs) if depth < 2 else None
+            if not halves:
+                if self.retry:
+                    raise AppError(E.E_LLM_PROTOCOL_ERROR)
+                return result
+        except AppError as exc:
+            if exc.code != E.E_LLM_CONTEXT_OVERFLOW or depth >= 2:
+                raise
+            halves = bisect_refs(self.ir, refs)
+            if not halves:
+                raise
+        # Only the parent is persisted/published, after both halves succeed.
+        left, right = [
+            await self.translate_slice(
+                c, previous, half, protect(self.ir, half, compact=compact), compact, depth + 1
+            )
+            for half in halves
+        ]
+        return (
+            left[0] + "\n\n" + right[0],
+            "preserved" if "preserved" in (left[1], right[1]) else "completed",
+            combined_usage([left[2], right[2]]),
+            left[3] + [w for w in right[3] if w not in left[3]],
+        )
+
+    async def attempt_slice(self, c, previous, p, b):
+        cfg = self.cfg
         i = c["chunk_index"]
         location = f"第 {i + 1} 块"
-        b = self.ir.blocks[c["block_refs_json"][0]["block_id"] - 1]
         if b.page:
             location = f"第 {b.page} 页，" + location
         if b.section_path:
@@ -301,7 +347,7 @@ class Execution:
                 memory=self.doc["memory"],
                 extra=cfg["custom_prompt"],
                 retry_prompt=preference,
-                section_path=c["section_path"],
+                section_path=b.section_path,
                 previous_sentences=previous_sentences,
                 protected_ids=p.ids,
             )
@@ -332,8 +378,6 @@ class Execution:
                         }
                     )
                     await self.persist(c)
-        if self.retry:
-            raise AppError(E.E_LLM_PROTOCOL_ERROR)
         return (
             p.source,
             "preserved",
@@ -521,17 +565,13 @@ class Execution:
         if terminal:
             await self.run.publish("error", terminal)
         else:
-            usage = {}
-            for field in Usage.model_fields:
-                values = [getattr(item, field) for item in self.usage]
-                usage[field] = sum(values) if values and None not in values else None
             await self.run.publish(
                 "done",
                 Done(
                     request_id=self.rid,
                     final_text=self.assembler.assemble(self.chunks, self.doc["warnings"]),
                     detected_language_label=self.doc["detected_language_label"],
-                    usage=Usage(**usage),
+                    usage=combined_usage(self.usage),
                     latency_ms=max(0, int((self.c.clock.monotonic() - self.started) * 1000)),
                     history_id=None,
                     warnings=self.doc["warnings"],

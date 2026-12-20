@@ -8,9 +8,9 @@ from app.core.errors import invalid
 from app.core.types import DTO, N, Name, Time, U
 from app.platform.network import normalize
 
-from .common import Concurrency, Mode, PageIn, Route, Strictness, Style, Warning
+from .common import Concurrency, Mode, PageIn, PdfParserMode, Route, Strictness, Style, Warning
 
-Adapter = Literal["openai_compatible", "anthropic", "gemini"]
+Adapter = Literal["openai_compatible", "anthropic", "gemini", "mistral_ocr", "mineru_ocr"]
 Url = Annotated[str, Field(min_length=1, max_length=2048)]
 Protected = {
     "host",
@@ -139,6 +139,8 @@ class Routes(DTO):
     word: Route | None = None
     text: Route | None = None
     document: Route | None = None
+    vlm: Route | None = None
+    ocr: Route | None = None
     quota_fallback: Route | None = None
 
 
@@ -153,6 +155,7 @@ class UI(DTO):
 
 class Settings(DTO):
     routes: Routes = Routes()
+    pdf_parser: PdfParserMode = "local_text"
     translation_mode: Mode = "academic_research"
     custom_prompt: str = Field("", max_length=8000)
     strictness: Strictness = "strict"

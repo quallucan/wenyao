@@ -33,12 +33,12 @@ def test_text_reorder():
 
 def test_collision_and_cells():
     ir, _ = Parser("markdown").parse(
-        b"Literal [[MATH_INLINE_001]] and $E$, `x`\n\n| Math | Text |\n|---|---|\n| $x$ | test |"
+        b"Literal [[MATH_INLINE_001]] and $E_1$, `x`\n\n| Math | Text |\n|---|---|\n| $x$ | test |"
     )
     paragraph, table = [protect(ir, c["block_refs_json"]) for c in chunk(ir)]
     assert paragraph.ids == ["[[RAW_001]]", "[[MATH_INLINE_001]]", "[[CODE_INLINE_001]]"]
     assert paragraph.restore(paragraph.masked) == paragraph.source
-    assert paragraph.restore("".join(reversed(paragraph.ids))) is None
+    assert paragraph.restore("".join(paragraph.ids[1:])) is None
     assert paragraph.restore(paragraph.masked + "[[invented]]") is None
     assert table.restore(table.masked.replace("test", "测试")).endswith("| $x$ | 测试 |")
     moved = table.masked.replace("[[MATH_INLINE_001]]", "").replace("test", "[[MATH_INLINE_001]]")
@@ -94,7 +94,7 @@ def test_table_rows_are_readable_but_structurally_immutable():
         assert table.restore(bad) is None
 
 
-def test_document_inline_reordering_is_line_local_and_lossless():
+def test_document_inline_reordering_is_lossless():
     ir, _ = Parser("markdown").parse(
         b"# Energy\n\n$E_1$ at 300 K [1]\nSee `code` and https://example.org"
     )
@@ -118,10 +118,36 @@ def test_document_inline_reordering_is_line_local_and_lossless():
         translated.replace(ref, math),
         translated + "[[REF_999]]",
         translated + "[[fabricated]]",
-        translated.replace(math, "").replace(url, math + url),
-        translated.replace("# 能量", "## 能量"),
+        translated + math,
+        translated.replace(math, "[MATH_INLINE_001]" * 2),
     ):
         assert p.restore(bad) is None
+
+
+def test_prose_reflow_typo_repair_and_anchor_order():
+    source = "# A\n\nFirst\nsecond $x$ $ab$ $x^2$ $abcdefgh$ `cmd`\n\n$$\na=b\n$$\n\n```py\nx\n```"
+    ir, _ = Parser("markdown").parse(source.encode())
+    p = protect(ir, chunk(ir, Budget(full_context=True))[0]["block_refs_json"])
+    assert p.ids == [
+        "[[MATH_INLINE_001]]",
+        "[[MATH_INLINE_002]]",
+        "[[CODE_INLINE_001]]",
+        "[[MATH_BLOCK_001]]",
+        "[[CODE_BLOCK_001]]",
+    ]
+    translated = (
+        "# 标题\n合并 $x$ $ab$ `新增` $y$ | 【【MATH_INLINE_001】】 [MATH_INLINE_002] "
+        "[[CODE_INLINE_001]]\n\n\n[[MATH_BLOCK_001]]\n[[CODE_BLOCK_001]]"
+    )
+    assert "$x^2$ $abcdefgh$ `cmd`" in p.restore(translated)
+    assert (
+        p.restore(
+            translated.replace("MATH_BLOCK", "TEMP")
+            .replace("CODE_BLOCK", "MATH_BLOCK")
+            .replace("TEMP", "CODE_BLOCK")
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -149,10 +175,10 @@ def test_full_context_targets_are_output_and_input_bounded():
     paper = "\n\n".join(f"# Section {i}\n\n" + "Spin is conserved. " * 60 for i in range(20))
     ir, _ = Parser("markdown").parse(paper.encode())
     large = Budget(max_tokens=16384, full_context=True)
-    assert large.target == 11468
+    assert large.target == 7864
     assert len(chunk(ir, large)) == 1
     medium = Budget(max_tokens=8192, full_context=True)
-    assert medium.target == 5734
+    assert medium.target == 3932
     assert len(chunk(ir, medium)) == 2
     small = Budget(context_window=8192, max_tokens=4096, full_context=True)
     assert small.target == small.hard == 1676

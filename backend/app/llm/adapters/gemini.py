@@ -33,7 +33,16 @@ class GeminiAdapter(BaseLLMAdapter):
         payload = {
             "systemInstruction": {"parts": [{"text": request.system}]},
             "contents": [
-                {"role": "user" if m.role == "user" else "model", "parts": [{"text": m.content}]}
+                {
+                    "role": "user" if m.role == "user" else "model",
+                    "parts": [
+                        *[
+                            {"inlineData": {"mimeType": img["mime"], "data": img["b64"]}}
+                            for img in m.images
+                        ],
+                        {"text": m.content},
+                    ],
+                }
                 for m in request.messages
             ],
             "generationConfig": {

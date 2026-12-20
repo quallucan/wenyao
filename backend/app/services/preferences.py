@@ -152,7 +152,11 @@ class PreferenceService:
                 revision = await tx.settings.revision()
             route = Route(provider_id=uid, model_id=model_id) if uid and model_id else None
             if task_type:
-                route = route or getattr(settings.routes, task_type) or settings.routes.default
+                route = route or getattr(settings.routes, task_type)
+                if task_type == "vlm":
+                    route = route or settings.routes.document
+                if task_type != "ocr":
+                    route = route or settings.routes.default
                 if not route or not available(providers.get(route.provider_id), route.model_id):
                     raise invalid("routes")
                 uid = route.provider_id

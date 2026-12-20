@@ -18,7 +18,8 @@ from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.documents.chunking import Budget, chunk, estimate
 from app.documents.ir import DocumentIR, markdown
-from app.documents.parsers import parse_isolated
+from app.documents.parsers import identify, parse_isolated
+from app.documents.parsers.vlm_ocr import parse_pdf_via_vlm_or_ocr
 from app.export.markdown import MarkdownAssembler
 from app.prompts.assembler import PromptAssembler, matched_terms
 
@@ -97,11 +98,22 @@ class Jobs:
             if file.is_file() and time.time() - file.stat().st_mtime >= 86400:
                 file.unlink(missing_ok=True)
 
-    async def create(self, name, source):
+    async def import_document(self, name, source, pdf_parser=None, parser_route=None):
         uid = str(uuid4())
         settings = await self.c.preferences.settings()
+        mode = pdf_parser or settings.pdf_parser
         async with self.parse_slots:
-            ir, warnings = await parse_isolated(name, source)
+            if mode == "local_text" or identify(name, source).fmt != "pdf":
+                ir, warnings = await parse_isolated(name, source)
+            else:
+                async with self.c.preferences.lease_provider(
+                    parser_route.provider_id if parser_route else None,
+                    task_type=mode,
+                    model_id=parser_route.model_id if parser_route else None,
+                ) as lease:
+                    ir, warnings = await parse_pdf_via_vlm_or_ocr(
+                        source, name, mode, lease, self.c.gateway
+                    )
             rows = await asyncio.to_thread(
                 chunk, ir, Budget(chunk_tokens=settings.chunk_tokens, context_window=128 << 20)
             )

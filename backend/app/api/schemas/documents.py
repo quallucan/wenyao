@@ -14,6 +14,7 @@ from .common import (
     GlossaryIds,
     Mode,
     PageIn,
+    PdfParserMode,
     Percent,
     Route,
     Style,
@@ -97,6 +98,26 @@ class Detail(Overview):
 
 class LocalFile(DTO):
     local_path: str = Field(min_length=1, max_length=32767)
+    pdf_parser: PdfParserMode | None = None
+    parser_route: Route | None = None
+
+
+class UploadOptions(DTO):
+    pdf_parser: PdfParserMode | MISSING = MISSING
+    parser_provider_id: U | MISSING = MISSING
+    parser_model_id: Name | MISSING = MISSING
+
+    @model_validator(mode="after")
+    def complete_route(self):
+        if (self.parser_provider_id is MISSING) != (self.parser_model_id is MISSING):
+            raise ValueError("incomplete parser route")
+        return self
+
+    @property
+    def parser_route(self):
+        if self.parser_provider_id is not MISSING:
+            return Route(provider_id=self.parser_provider_id, model_id=self.parser_model_id)
+        return None
 
 
 class Start(DTO):

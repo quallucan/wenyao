@@ -1548,6 +1548,29 @@ paths:
                 file:
                   type: string
                   format: binary
+                pdf_parser:
+                  enum:
+                  - local_text
+                  - vlm
+                  - ocr
+                  title: Pdf Parser
+                  type: string
+                parser_provider_id:
+                  format: uuid
+                  pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                  title: Parser Provider Id
+                  type: string
+                parser_model_id:
+                  maxLength: 128
+                  minLength: 1
+                  pattern: ^[^\p{Cc}]+$
+                  title: Parser Model Id
+                  type: string
+              dependentRequired:
+                parser_provider_id:
+                - parser_model_id
+                parser_model_id:
+                - parser_provider_id
       parameters:
       - name: X-Request-Id
         in: header
@@ -7375,6 +7398,8 @@ components:
           - openai_compatible
           - anthropic
           - gemini
+          - mistral_ocr
+          - mineru_ocr
           title: Adapter Type
         base_url:
           type: string
@@ -8071,6 +8096,15 @@ components:
             - latex
           type: array
           title: Formats
+        pdf_parsers:
+          items:
+            type: string
+            enum:
+            - local_text
+            - vlm
+            - ocr
+          type: array
+          title: Pdf Parsers
         max_upload_bytes:
           type: integer
           maximum: 9007199254740991.0
@@ -8410,6 +8444,8 @@ components:
           - openai_compatible
           - anthropic
           - gemini
+          - mistral_ocr
+          - mineru_ocr
           title: Adapter Type
         base_url:
           type: string
@@ -8487,6 +8523,8 @@ components:
           - openai_compatible
           - anthropic
           - gemini
+          - mistral_ocr
+          - mineru_ocr
           title: Adapter Type
         base_url:
           type: string
@@ -8681,6 +8719,14 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Route'
           - type: 'null'
+        vlm:
+          anyOf:
+          - $ref: '#/components/schemas/Route'
+          - type: 'null'
+        ocr:
+          anyOf:
+          - $ref: '#/components/schemas/Route'
+          - type: 'null'
         quota_fallback:
           anyOf:
           - $ref: '#/components/schemas/Route'
@@ -8703,6 +8749,14 @@ components:
           - $ref: '#/components/schemas/RoutePatch'
           - type: 'null'
         document:
+          anyOf:
+          - $ref: '#/components/schemas/RoutePatch'
+          - type: 'null'
+        vlm:
+          anyOf:
+          - $ref: '#/components/schemas/RoutePatch'
+          - type: 'null'
+        ocr:
           anyOf:
           - $ref: '#/components/schemas/RoutePatch'
           - type: 'null'
@@ -8746,6 +8800,14 @@ components:
         routes:
           $ref: '#/components/schemas/Routes'
           default: {}
+        pdf_parser:
+          type: string
+          enum:
+          - local_text
+          - vlm
+          - ocr
+          title: Pdf Parser
+          default: local_text
         translation_mode:
           type: string
           enum:
@@ -8847,6 +8909,13 @@ components:
       properties:
         routes:
           $ref: '#/components/schemas/RoutesPatch'
+        pdf_parser:
+          type: string
+          enum:
+          - local_text
+          - vlm
+          - ocr
+          title: Pdf Parser
         translation_mode:
           type: string
           enum:
@@ -9481,6 +9550,21 @@ components:
           minLength: 1
           title: Local Path
           type: string
+        pdf_parser:
+          anyOf:
+          - enum:
+            - local_text
+            - vlm
+            - ocr
+            type: string
+          - type: 'null'
+          default: null
+          title: Pdf Parser
+        parser_route:
+          anyOf:
+          - $ref: '#/components/schemas/Route'
+          - type: 'null'
+          default: null
       required:
       - local_path
       title: LocalFile

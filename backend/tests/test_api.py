@@ -57,6 +57,7 @@ def test_catalog_and_system(client, samples, paths):
         samples[2]["response"],
         platform=info["platform"],
         formats=["pdf", "docx", "markdown", "txt", "latex"],
+        pdf_parsers=["local_text", "vlm", "ocr"],
         export_engines=["markdown", "typst"] if installed else ["markdown"],
     )
     response = client.post(BASE + "/system/shutdown")

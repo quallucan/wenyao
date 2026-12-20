@@ -12,13 +12,20 @@ RAW = re.compile(
     r"|(?P<MATH_INLINE>(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n])+?(?<!\s)\$(?![\d$]))"
     r"|(?P<CODE_INLINE>`[^`\n]+`)"
 )
-PREFIX = re.compile(r"^(?:#{1,6} |(?:> )+| *(?:[-*+] |\d+\. ))")
-INLINE = ("[[MATH_INLINE_", "[[CODE_INLINE_", "[[URL_", "[[REF_")
+ANCHORS = ("[[MATH_BLOCK_", "[[CODE_BLOCK_", "[[RAW_")
+TYPO = re.compile(r"【【([A-Z_]+_\d{3,})】】|(?<!\[)\[([A-Z_]+_\d{3,})\](?!\])")
 CELL = re.compile(r"(\[\[CELL_[0-9]{3,}\]\])")
 PIPE = re.compile(r"(?<!\\)(?:\\\\)*\|")
 
 
-def pieces(block):
+def pieces(block, *, compact=True):
+    def marker(kind, raw):
+        if compact and block.kind != "table" and kind == "MATH_INLINE":
+            body = raw.strip("$")
+            if len(body) < 8 and not re.search(r"[\\^_{}]", body):
+                return None
+        return kind
+
     pos = 0
     for text, kind, slot in segments(block):
         if kind is None:
@@ -26,30 +33,24 @@ def pieces(block):
             for m in RAW.finditer(text):
                 if m.start() > start:
                     yield pos + start, text[start : m.start()], None, slot
-                yield pos + m.start(), m[0], m.lastgroup, slot
+                yield pos + m.start(), m[0], marker(m.lastgroup, m[0]), slot
                 start = m.end()
             if start < len(text):
                 yield pos + start, text[start:], None, slot
         elif text:
-            yield pos, text, kind, slot
+            yield pos, text, marker(kind, text), slot
         pos += len(text)
 
 
-def structure(text):
-    """Inline markers may move only within one line and between the same fixed anchors."""
-    lines = []
-    for line in text.split("\n"):
-        prefix = PREFIX.match(line)
-        anchors = []
-        groups = [Counter()]
-        for token in TOKEN.findall(line):
-            if token.startswith(INLINE):
-                groups[-1][token] += 1
-            else:
-                anchors.append(token)
-                groups.append(Counter())
-        lines.append((prefix[0] if prefix else "", bool(line.strip()), anchors, groups))
-    return lines
+def normalize_tokens(value, expected):
+    missing = set(expected).difference(TOKEN.findall(value))
+
+    def repair(match):
+        token = f"[[{match[1] or match[2]}]]"
+        return token if token in missing else match[0]
+
+    # Multiple repairs for the same ID are rejected by the multiset check.
+    return TYPO.sub(repair, value)
 
 
 def normalize_table(masked, value):
@@ -108,19 +109,27 @@ class Protected:
     def restore(self, value):
         if not value.strip():
             return None
-        table = any(e["token"].startswith("[[CELL_") for e in self.mapping)
+        expected = self.ids
+        value = normalize_tokens(value, expected)
+        actual = TOKEN.findall(value)
+        if Counter(actual) != Counter(expected):
+            return None
+        if [t for t in actual if t.startswith(ANCHORS)] != [
+            t for t in expected if t.startswith(ANCHORS)
+        ]:
+            return None
+        table = any(t.startswith("[[CELL_") for t in expected)
         if table:
             value = normalize_table(self.masked, value)
             if value is None:
                 return None
-        elif structure(value) != structure(self.masked):
-            return None
         residual = TOKEN.sub("", value)
         if "[[" in residual or "]]" in residual:
             return None
-        original = TOKEN.sub("", self.masked)
-        if any(residual.count(c) != original.count(c) for c in ("`", "$", "|")):
-            return None
+        if table:
+            original = TOKEN.sub("", self.masked)
+            if any(residual.count(c) != original.count(c) for c in ("`", "$", "|")):
+                return None
         # Consume each exact token once, in translated order. Append the original
         # slices directly so source literals that look like markers are never rescanned.
         remaining = {e["token"]: e["raw"] for e in self.mapping}
@@ -141,7 +150,7 @@ class Protected:
         return result
 
 
-def protect(ir, refs, cache=None):
+def protect(ir, refs, cache=None, *, compact=True):
     source = []
     masked = []
     mapping = []
@@ -153,7 +162,7 @@ def protect(ir, refs, cache=None):
             source.append(sep)
             masked.append(sep)
         lo, hi = ref["start"], ref["end"]
-        for pos, raw, kind, slot in cache[block.id] if cache else pieces(block):
+        for pos, raw, kind, slot in cache[block.id] if cache else pieces(block, compact=compact):
             if pos >= hi:
                 break
             if pos + len(raw) <= lo:

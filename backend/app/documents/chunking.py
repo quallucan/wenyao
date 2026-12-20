@@ -46,7 +46,7 @@ class Budget:
     def target(self):
         target = self.chunk_tokens
         if self.full_context:
-            target = max(target, int(self.max_tokens * 0.70))
+            target = max(target, int(self.max_tokens * 0.48))
         return min(self.hard, target)
 
 
@@ -64,6 +64,39 @@ def split_points(block, parts, text):
             # The leading newline belongs to the next row, not the virtual header.
             if slot.endswith(":break") and int(slot.split(":")[0]) >= max(1, block.header_rows):
                 yield pos
+
+
+def bisect_refs(ir, refs):
+    """Return ephemeral slices only; never split a table or protected span."""
+    block = ir.blocks[refs[0]["block_id"] - 1]
+    if block.kind == "table":
+        return None
+    if len(refs) > 1:
+        mid = len(refs) // 2
+        return refs[:mid], refs[mid:]
+    if block.kind not in ("paragraph", "list"):
+        return None
+    ref = refs[0]
+    lo, hi = ref["start"], ref["end"]
+    parts = list(pieces(block, compact=False))
+    text = "".join(raw for _, raw, _, _ in parts)
+    points = list(split_points(block, parts, text))
+    if block.kind == "paragraph":
+        points.extend(
+            pos + m.start()
+            for pos, raw, kind, _ in parts
+            if not kind
+            for m in re.finditer(r"\n+", raw)
+        )
+    candidates = (n for n in points if lo < n < hi)
+    mid = min(candidates, key=lambda n: abs(2 * n - lo - hi), default=None)
+    if mid is None or not text[lo:mid].strip() or not text[mid:hi].strip():
+        return None
+    # Preserve indentation on nested list items.
+    right = (
+        mid + 1 if block.kind == "list" else mid + len(text[mid:hi]) - len(text[mid:hi].lstrip())
+    )
+    return [dict(ref, end=mid)], [dict(ref, start=right)]
 
 
 def chunk(ir, budget=Budget()):

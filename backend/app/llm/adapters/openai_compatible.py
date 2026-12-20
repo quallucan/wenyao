@@ -55,6 +55,16 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
             headers["Authorization"] = "Bearer " + self.credentials.api_key
         return headers
 
+    @staticmethod
+    def message(m):
+        content = m.content
+        if m.images:
+            content = [{"type": "text", "text": m.content}]
+            for img in m.images:
+                url = f"data:{img['mime']};base64,{img['b64']}"
+                content.append({"type": "image_url", "image_url": {"url": url}})
+        return {"role": m.role, "content": content}
+
     def payload(self, request, stream):
         profile = request.profile
         payload = {
@@ -68,7 +78,7 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
             ),
             "messages": [
                 {"role": "system", "content": request.system},
-                *[m.model_dump() for m in request.messages],
+                *[self.message(m) for m in request.messages],
             ],
         }
         if profile.model_id not in self.lease.no_thinking:

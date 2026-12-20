@@ -165,7 +165,10 @@ class DocumentIR(DTO):
         from .protection import pieces
 
         counts = Counter(
-            kind for b in self.blocks for _, _, kind, _ in pieces(b) if kind and kind != "CELL"
+            kind
+            for b in self.blocks
+            for _, _, kind, _ in pieces(b, compact=False)
+            if kind and kind != "CELL"
         )
         return Stats(
             math_inline=counts.pop("MATH_INLINE", 0),

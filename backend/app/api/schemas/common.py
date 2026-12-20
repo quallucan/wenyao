@@ -9,6 +9,7 @@ Mode = Literal["academic_research", "general", "custom"]
 Strictness = Literal["strict", "balanced"]
 Task = Literal["word", "text", "document"]
 Format = Literal["pdf", "docx", "markdown", "txt", "latex"]
+PdfParserMode = Literal["local_text", "vlm", "ocr"]
 BlockState = Literal[
     "pending", "running", "waiting", "completed", "preserved", "failed", "cancelled"
 ]
@@ -45,6 +46,7 @@ class Info(DTO):
     detectors: list[Name]
     export_engines: list[Name]
     formats: list[Format]
+    pdf_parsers: list[PdfParserMode] = Field(default_factory=lambda: ["local_text", "vlm", "ocr"])
     max_upload_bytes: N
 
 

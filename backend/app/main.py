@@ -68,8 +68,7 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
         definition.pop("$defs", None)
         components = result["components"]
         components["schemas"]["GlossaryWrite"] = definition
-        components["schemas"]["LocalFile"] = LocalFile.model_json_schema()
-        for model in EVENTS.values():
+        for model in (LocalFile, *EVENTS.values()):
             schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
             for name, value in schema.pop("$defs", {}).items():
                 components["schemas"].setdefault(name, value)
