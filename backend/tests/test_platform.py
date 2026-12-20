@@ -13,8 +13,77 @@ import httpx
 import pytest
 from conftest import BASE, ROOT, TOKEN, headers
 
+from app.core.config import Config
+from app.core.errors import AppError, ErrorCode
+from app.platform.network import check_endpoint, normalize
 from app.platform.paths import xdg
-from app.platform.supervisor import parse_args, read_token
+from app.platform.supervisor import parse_args, read_token, validate_parent
+
+CLOUD = "https://api.deepseek.com/v1"
+
+
+def dns(*answers):
+    async def resolve(host, port):
+        assert host == "api.deepseek.com"
+        return set(answers)
+
+    return resolve
+
+
+async def test_tun_dns_is_only_for_direct_sidecar_https_domains():
+    config = Config(port=54321)
+    remote = Config(mode="remote", remote_bearer="test")
+    ips = {"198.18.1.77", "198.19.255.255", "2001:2::129", "8.8.8.8"}
+    assert await check_endpoint(CLOUD, False, config, dns(*ips)) == ips
+    for ip in ("198.18.1.77", "2001:2::129", "::ffff:198.18.1.77"):
+        literal = f"https://[{ip}]/v1" if ":" in ip else f"https://{ip}/v1"
+        with pytest.raises(ValueError, match="public endpoint required"):
+            normalize(literal)
+        for url, local, runtime, options in (
+            (literal, False, config, {}),
+            (CLOUD, False, remote, {}),
+            (CLOUD, True, config, {}),
+            (CLOUD, False, config, {"proxy": True}),
+            (CLOUD, False, config, {"via_proxy": True}),
+            (CLOUD.replace("https:", "http:"), False, config, {}),
+        ):
+            with pytest.raises(AppError) as exc:
+                await check_endpoint(url, local, runtime, dns(ip), **options)
+            assert exc.value.code == ErrorCode.E_VALIDATION_SCHEMA_ERROR
+
+
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "127.0.0.1",
+        "127.1.2.3",
+        "::1",
+        "10.0.0.1",
+        "172.16.1.2",
+        "192.168.0.1",
+        "169.254.169.254",
+        "::ffff:169.254.169.254",
+        "fe80::1",
+        "100.64.0.1",
+        "fc00::1",
+        "fd00::1",
+        "0.0.0.0",
+        "::",
+        "224.0.0.1",
+        "ff02::1",
+        "2001:2:1::1",
+    ],
+)
+async def test_tun_mixed_dns_rejects_any_unsafe_answer(ip):
+    with pytest.raises(AppError) as exc:
+        await check_endpoint(CLOUD, False, Config(), dns("198.18.1.77", "8.8.8.8", ip))
+    assert exc.value.code == ErrorCode.E_VALIDATION_SCHEMA_ERROR
+
+
+async def test_sidecar_listener_is_never_a_local_or_proxy_target():
+    for local, proxy in ((True, False), (False, True)):
+        with pytest.raises(AppError):
+            await check_endpoint("http://127.0.0.1:54321", local, Config(port=54321), proxy=proxy)
 
 
 def test_resources(paths, monkeypatch):
@@ -81,6 +150,45 @@ def test_token_timeout():
         stop.set()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows venv and console-script redirectors")
+def test_reported_launcher_pid(monkeypatch):
+    import psutil
+
+    parent_pid = os.getpid()  # Real process for the Windows liveness check.
+    inner_pid = parent_pid + 1
+    monkeypatch.setattr(os, "getpid", lambda: inner_pid)
+    monkeypatch.setattr(os, "getppid", lambda: parent_pid)
+    assert validate_parent(parent_pid) == inner_pid
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert validate_parent(parent_pid) == inner_pid
+
+    redirector, launcher = inner_pid + 1, inner_pid + 2
+    monkeypatch.setattr(os, "getppid", lambda: redirector)
+    with pytest.raises(RuntimeError, match="parent mismatch"):
+        validate_parent(parent_pid)
+    monkeypatch.setattr(sys, "frozen", False)
+    chain = {redirector: ("python.exe", parent_pid)}
+
+    class Process:
+        def __init__(self, pid):
+            self.name, self.parent = chain[pid]
+
+        def exe(self):
+            return str(Path(sys.executable).with_name(self.name))
+
+        def ppid(self):
+            return self.parent
+
+    monkeypatch.setattr(psutil, "Process", Process)
+    assert validate_parent(parent_pid) == redirector
+    chain[redirector] = ("python.exe", launcher)
+    chain[launcher] = ("ai-translator-backend.exe", parent_pid)
+    assert validate_parent(parent_pid) == launcher
+    chain[launcher] = ("untrusted.exe", parent_pid)
+    with pytest.raises(RuntimeError, match="parent mismatch"):
+        validate_parent(parent_pid)
+
+
 @pytest.mark.parametrize("shutdown", ["eof", "http"])
 def test_sidecar(tmp_path, shutdown):
     env = os.environ.copy()
@@ -121,13 +229,11 @@ def test_sidecar(tmp_path, shutdown):
             "status": "ready",
             "host": "127.0.0.1",
             "port": ready["port"],
-            "pid": ready["pid"],
+            "pid": p.pid,
             "api_version": "v1",
             "app_version": "1.0.0",
             "version": "1.0.0",
         }
-        if os.name != "nt":
-            assert p.pid == ready["pid"]
         assert 0 < ready["port"] <= 65535 and ready["pid"] > 0
         with httpx.Client(
             base_url=f"http://127.0.0.1:{ready['port']}" + BASE, trust_env=False

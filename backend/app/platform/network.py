@@ -3,12 +3,18 @@
 import asyncio
 import re
 import socket
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit, urlunsplit
 
 import idna
 
 from app.core.errors import AppError, ErrorCode, invalid
+
+TUN_FAKE_IP_NETWORKS = (ip_network("198.18.0.0/15"), ip_network("2001:2::/48"))
+
+
+def is_tun_fake_ip(ip):
+    return any(ip in network for network in TUN_FAKE_IP_NETWORKS)
 
 
 def address(host):
@@ -22,6 +28,7 @@ def address(host):
 def public(ip):
     return (
         ip.is_global
+        and not is_tun_fake_ip(ip)
         and not ip.is_multicast
         and not ip.is_reserved
         and not ip.is_unspecified
@@ -76,14 +83,27 @@ async def resolve(host, port):
     return {record[4][0] for record in records}
 
 
-async def check_endpoint(url, local, config, resolver=resolve, *, proxy=False, connecting=False):
+async def check_endpoint(
+    url, local, config, resolver=resolve, *, proxy=False, connecting=False, via_proxy=False
+):
     p = urlsplit(url)
     host = p.hostname
     port = p.port or {"http": 80, "https": 443, "socks5": 1080}[p.scheme]
     field = "proxy" if proxy else "base_url"
+    literal = address(host)
+    # Only the workstation's TUN can interpret synthetic DNS answers. Never use
+    # them as configured literals, proxy endpoints, or remote proxy destinations.
+    allow_tun = (
+        config.mode == "sidecar"
+        and not local
+        and not proxy
+        and not via_proxy
+        and literal is None
+        and p.scheme == "https"
+    )
     try:
         async with asyncio.timeout(5):
-            addresses = {host} if address(host) else await resolver(host, port)
+            addresses = {host} if literal is not None else await resolver(host, port)
     except OSError as exc:
         if connecting:
             code = (
@@ -99,6 +119,10 @@ async def check_endpoint(url, local, config, resolver=resolve, *, proxy=False, c
         ip = address(item)
         if ip is None or (port == config.port and (ip.is_loopback or ip == address(config.host))):
             raise invalid(field)
-        if not (ip.is_loopback if local else public(ip) or (proxy and ip.is_loopback)):
+        if local:
+            allowed = ip.is_loopback
+        else:
+            allowed = public(ip) or (proxy and ip.is_loopback) or (allow_tun and is_tun_fake_ip(ip))
+        if not allowed:
             raise invalid(field)
     return addresses

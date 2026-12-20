@@ -1,4 +1,5 @@
 import json
+import ssl
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
@@ -378,6 +379,62 @@ async def test_limits_and_quota():
     for _ in range(6):
         await limits.execute((uid, "bucket"), Settings(), success)
     assert waits[-1] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("answers", "expected_ip"),
+    [
+        ({"2001:2::129", "198.18.1.77"}, "198.18.1.77"),
+        ({"2001:2::129", "::ffff:198.18.1.77"}, "198.18.1.77"),
+        ({"2001:2::129"}, "2001:2::129"),
+    ],
+)
+async def test_tun_fakes_pin_numeric_socket_but_verify_cloud_hostname(
+    monkeypatch, answers, expected_ip
+):
+    # Run the actual HTTPX / httpcore TLS and HTTP request paths with no network I/O.
+    connections, names, writes = [], [], []
+
+    async def resolve(host, port):
+        assert (host, port) == ("api.deepseek.com", 443)
+        return answers
+
+    class Socket(httpcore.AsyncNetworkStream):
+        async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+            assert ssl_context.check_hostname and ssl_context.verify_mode == ssl.CERT_REQUIRED
+            names.append(server_hostname)
+            return self
+
+        async def write(self, buffer, timeout=None):
+            writes.append(buffer)
+
+        async def read(self, max_bytes, timeout=None):
+            return b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+
+        async def aclose(self):
+            pass
+
+        def get_extra_info(self, info):
+            return None
+
+    async def connect(self, host, port, **kwargs):
+        connections.append((host, port))
+        return Socket()
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect)
+    pool = HttpPool(Config(), resolve)
+    p = provider(base="https://api.deepseek.com/v1")
+    try:
+        async with (
+            pool.lease(p, 1, Proxy()) as lease,
+            lease.request("GET", p.base_url + "/models", 30) as response,
+        ):
+            assert await response.aread() == b"{}"
+    finally:
+        await pool.aclose()
+    assert connections == [(expected_ip, 443)]
+    assert names == ["api.deepseek.com"]
+    assert b"\r\nhost: api.deepseek.com\r\n" in b"".join(writes).lower()
 
 
 @pytest.mark.parametrize("scheme", ["http", "https"])

@@ -10,7 +10,7 @@ import httpx
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
-from app.platform.network import check_endpoint, normalize, resolve
+from app.platform.network import address, check_endpoint, normalize, resolve
 from app.platform.proxy import system_proxy
 
 LIMITS = httpx.Limits(max_connections=16, max_keepalive_connections=8, keepalive_expiry=30.0)
@@ -20,14 +20,18 @@ def timeout(seconds):
     return httpx.Timeout(connect=5, write=15, pool=3, read=seconds)
 
 
-async def pin(url, local, config, resolver, *, proxy=False):
+async def pin(url, local, config, resolver, *, proxy=False, via_proxy=False):
     try:
-        addresses = await check_endpoint(url, local, config, resolver, proxy=proxy, connecting=True)
+        addresses = await check_endpoint(
+            url, local, config, resolver, proxy=proxy, connecting=True, via_proxy=via_proxy
+        )
     except AppError as exc:
         if exc.code != E.E_VALIDATION_SCHEMA_ERROR:
             raise
         raise AppError(E.E_NETWORK_PROXY_ERROR if proxy else E.E_AUTH_FORBIDDEN) from None
-    return min(addresses, key=lambda ip: (":" in ip, ip))
+    # Prefer IPv4 (including mapped answers) before any IPv6-only TUN route.
+    # Select once before dispatch, never replay a potentially billable POST.
+    return str(min(map(address, addresses), key=lambda ip: (ip.version, int(ip))))
 
 
 class TunnelStream(httpcore.AsyncNetworkStream):
@@ -116,7 +120,9 @@ class PinnedTransport(httpx.AsyncBaseTransport):
             self.origin.netloc,
         ) or not url.path.startswith(self.origin.path.rstrip("/") + "/"):
             raise AppError(E.E_AUTH_FORBIDDEN)
-        ip = await pin(self.base, self.local, self.config, self.resolver)
+        ip = await pin(
+            self.base, self.local, self.config, self.resolver, via_proxy=bool(self.proxy)
+        )
         request.headers["host"] = self.origin.netloc.decode("ascii")
         request.headers.pop("cookie", None)
         # Keep the original request URL for httpx cookie handling; never send cookies.

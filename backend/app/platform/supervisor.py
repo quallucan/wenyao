@@ -53,7 +53,9 @@ def parse_args(args=None):
     return options
 
 
-def validate_parent(pid):
+def validate_parent(pid: int) -> int:
+    """Return the PID the validated parent obtained when it launched this sidecar."""
+    reported_pid = os.getpid()
     if sys.platform.startswith("linux"):
         if ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0) != 0:
             raise RuntimeError("parent death signal unavailable")
@@ -72,6 +74,7 @@ def validate_parent(pid):
                 "ai-translator-backend.exe",
             ):
                 break
+            reported_pid = actual
             actual = parent.ppid()
     if actual != pid or pid <= 0:
         raise RuntimeError("parent mismatch")
@@ -82,6 +85,7 @@ def validate_parent(pid):
         handle = win32api.OpenProcess(0x100000, False, pid)
         if win32event.WaitForSingleObject(handle, 0) != win32event.WAIT_TIMEOUT:
             raise RuntimeError("parent exited")
+    return reported_pid
 
 
 def read_token(stream, timeout=5):
@@ -119,13 +123,13 @@ def watchdog(stream, latch):
     threading.Thread(target=watch, name="stdin-eof", daemon=True).start()
 
 
-def ready(config):
+def ready(config, *, pid: int):
     payload = {
         "event": "ready",
         "status": "ready",
         "host": config.host,
         "port": config.port,
-        "pid": os.getpid(),
+        "pid": pid,
         "api_version": config.api_version,
         "app_version": config.app_version,
         "version": config.app_version,
@@ -135,7 +139,7 @@ def ready(config):
 
 
 class Server(uvicorn.Server):
-    def __init__(self, app, config, latch):
+    def __init__(self, app, config, latch, reported_pid: int):
         super().__init__(
             uvicorn.Config(
                 app,
@@ -151,6 +155,7 @@ class Server(uvicorn.Server):
             )
         )
         self.runtime = config
+        self.reported_pid = reported_pid
         self.latch = latch
 
     @contextmanager
@@ -170,7 +175,7 @@ class Server(uvicorn.Server):
     async def startup(self, sockets=None):
         await super().startup(sockets=sockets)
         if self.started and self.runtime.mode == "sidecar" and not self.latch.is_set():
-            ready(self.runtime)
+            ready(self.runtime, pid=self.reported_pid)
 
     async def main_loop(self):
         await self.latch.wait()
@@ -180,13 +185,14 @@ class Server(uvicorn.Server):
 async def supervise(options, app_factory):
     latch = asyncio.Event()
     if options.mode == "sidecar":
-        validate_parent(options.parent_pid)
+        reported_pid = validate_parent(options.parent_pid)
         # Raw duplicate avoids holding a BufferedReader lock during interpreter shutdown.
         stream = os.fdopen(os.dup(sys.stdin.fileno()), "rb", buffering=0)
         token = read_token(stream)
         watchdog(stream, latch)
         config = Config(token=token, parent_pid=options.parent_pid)
     else:
+        reported_pid = os.getpid()
         bearer = await asyncio.to_thread(
             lambda: native_keyring().get_password(SERVICE, "ai_translator:remote")
         )
@@ -198,7 +204,7 @@ async def supervise(options, app_factory):
         sock.bind((config.host, config.port))
         config = replace(config, port=sock.getsockname()[1])
         app = app_factory(config, shutdown=latch)
-        server = Server(app, config, latch)
+        server = Server(app, config, latch, reported_pid)
         await server.serve(sockets=[sock])
         if not server.started or server.lifespan.should_exit:
             raise RuntimeError("server unavailable")
