@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
-from app.platform.network import normalize, resolve
+from app.platform.network import address, normalize, resolve
 from app.platform.proxy import system_proxy
 
 
@@ -22,10 +22,10 @@ class HttpPool:
 
     async def _proxy(self, provider, proxy):
         if proxy.mode == "direct":
-            return None
+            return None, False
         if provider.is_local:
             raise AppError(E.E_AUTH_FORBIDDEN)
-        from .transport import pin
+        from .transport import resolve_pin_addresses
 
         try:
             url = proxy.url if proxy.mode == "manual" else await self.proxy_resolver()
@@ -34,8 +34,11 @@ class HttpPool:
             url = normalize(url, proxy=True)
             if urlsplit(url).scheme not in ("http", "https", "socks5"):
                 raise ValueError("unsupported")
-            await pin(url, False, self.config, self.resolver, proxy=True)
-            return url
+            proxy_addrs = await resolve_pin_addresses(
+                url, False, self.config, self.resolver, proxy=True
+            )
+            local_proxy = all(address(item).is_loopback for item in proxy_addrs)
+            return url, local_proxy
         except (ValueError, OSError):
             raise AppError(E.E_NETWORK_PROXY_ERROR) from None
 
@@ -43,17 +46,19 @@ class HttpPool:
     async def lease(self, provider, revision, proxy):
         from .transport import new_lease
 
-        url = await self._proxy(provider, proxy)
+        url, local_proxy = await self._proxy(provider, proxy)
         if self.closed:
             raise AppError(E.E_SYSTEM_UNAVAILABLE)
         uid = provider.provider_id
-        key = (uid, revision, (proxy.mode, url), "verify")
+        key = (uid, revision, (proxy.mode, url, local_proxy), "verify")
         # The table swap and lease count are atomic on the event loop (no await).
         previous = self.current.get(uid)
         old = None
         if not previous or previous[0] != key:
             mock = self.transport_factory(url) if self.transport_factory else None
-            lease = new_lease(provider, url, self.config, self.resolver, mock)
+            lease = new_lease(
+                provider, url, self.config, self.resolver, mock, local_proxy=local_proxy
+            )
             self.current[uid] = (key, lease)
             if previous:
                 old = previous[1]

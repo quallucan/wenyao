@@ -190,16 +190,64 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
   ProvidersEditState build() => const ProvidersEditState();
   ApiClient get _client => ref.read(sessionControllerProvider).client!;
 
+  static String _friendlyError(Object error) => switch (error) {
+    final ApiException e => e.message,
+    final FormatException e => e.message,
+    final StateError e => e.message,
+    _ => error.toString(),
+  };
+
+  static String _normalizedPath(Uri? uri) =>
+      (uri?.path ?? '').replaceFirst(RegExp(r'/+$'), '');
+
+  static bool connectionChanged(ProviderDto original, ProviderWrite next) {
+    final oldUri = Uri.tryParse(original.baseUrl.trim());
+    final newUri = Uri.tryParse(next.baseUrl.trim());
+    final oldProxy = original.proxy ?? const ProxyConfig();
+    final newProxy = next.proxy ?? const ProxyConfig();
+    return original.adapterType != next.adapterType ||
+        original.isLocal != next.isLocal ||
+        oldProxy.mode != newProxy.mode ||
+        (oldProxy.url ?? '').trim() != (newProxy.url ?? '').trim() ||
+        oldUri?.origin != newUri?.origin ||
+        _normalizedPath(oldUri) != _normalizedPath(newUri);
+  }
+
+  static ({bool keyRequired, bool headersRequired}) pendingSecretResubmission(
+    ProviderDto original,
+    ProviderWrite next,
+  ) {
+    if (!connectionChanged(original, next)) {
+      return (keyRequired: false, headersRequired: false);
+    }
+    return (
+      keyRequired: original.hasApiKey && next.apiKey == undefined,
+      headersRequired:
+          original.headerNames.isNotEmpty && next.headers == undefined,
+    );
+  }
+
   Future<ProviderDto> saveProvider(
     ProviderWrite write, {
     ProviderDto? original,
-    bool reauthorized = false,
   }) async {
-    if (original != null &&
-        _connectionChanged(original, write) &&
-        (original.hasApiKey || original.headerNames.isNotEmpty) &&
-        !reauthorized) {
-      throw StateError('连接目标或适配器变化时，必须重新提交或显式清除全部秘密');
+    if (original != null) {
+      final pending = pendingSecretResubmission(original, write);
+      if (pending.keyRequired && pending.headersRequired) {
+        throw const FormatException(
+          '已修改接口地址、协议或代理。为防止旧凭证发送到新地址，请重新输入新 API Key（或清除）并重新提交或清空自定义请求头后再保存。',
+        );
+      }
+      if (pending.keyRequired) {
+        throw const FormatException(
+          '已修改接口地址、协议或代理。为防止旧密钥发送到新地址，请重新输入新的 API Key，或勾选“清除已保存的 API Key”后再保存。',
+        );
+      }
+      if (pending.headersRequired) {
+        throw const FormatException(
+          '已修改接口地址、协议或代理。为防止旧请求头发送到新地址，请重新提交或清空自定义请求头后再保存。',
+        );
+      }
     }
     state = state.copyWith(status: EditStatus.saving);
     try {
@@ -211,7 +259,10 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
       state = state.copyWith(status: EditStatus.saved);
       return saved;
     } catch (error) {
-      state = state.copyWith(status: EditStatus.error, error: error.toString());
+      state = state.copyWith(
+        status: EditStatus.error,
+        error: _friendlyError(error),
+      );
       rethrow;
     }
   }
@@ -231,7 +282,10 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
         },
       );
     } catch (error) {
-      state = state.copyWith(status: EditStatus.error, error: error.toString());
+      state = state.copyWith(
+        status: EditStatus.error,
+        error: _friendlyError(error),
+      );
     }
   }
 
@@ -246,7 +300,10 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
         },
       );
     } catch (error) {
-      state = state.copyWith(status: EditStatus.error, error: error.toString());
+      state = state.copyWith(
+        status: EditStatus.error,
+        error: _friendlyError(error),
+      );
     }
   }
 
@@ -261,16 +318,6 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
       state = state.copyWith(status: EditStatus.error, error: error.message);
       rethrow;
     }
-  }
-
-  static bool _connectionChanged(ProviderDto original, ProviderWrite next) {
-    final oldUri = Uri.tryParse(original.baseUrl);
-    final newUri = Uri.tryParse(next.baseUrl);
-    return original.adapterType != next.adapterType ||
-        original.proxy?.toJson().toString() !=
-            next.proxy?.toJson().toString() ||
-        oldUri?.origin != newUri?.origin ||
-        oldUri?.path != newUri?.path;
   }
 }
 

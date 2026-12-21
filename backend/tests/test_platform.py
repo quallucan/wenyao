@@ -20,6 +20,7 @@ from app.core.errors import AppError, ErrorCode
 from app.platform.fonts import FontRegistry
 from app.platform.network import check_endpoint, normalize
 from app.platform.paths import PlatformPaths, xdg
+from app.platform.proxy import _gnome
 from app.platform.supervisor import parse_args, read_token, validate_parent
 
 CLOUD = "https://api.deepseek.com/v1"
@@ -38,6 +39,12 @@ async def test_tun_dns_is_only_for_direct_sidecar_https_domains():
     remote = Config(mode="remote", remote_bearer="test")
     ips = {"198.18.1.77", "198.19.255.255", "2001:2::129", "8.8.8.8"}
     assert await check_endpoint(CLOUD, False, config, dns(*ips)) == ips
+    assert (
+        await check_endpoint(
+            CLOUD, False, config, dns(*ips), via_proxy=True, local_proxy=True
+        )
+        == ips
+    )
     for ip in ("198.18.1.77", "2001:2::129", "::ffff:198.18.1.77"):
         literal = f"https://[{ip}]/v1" if ":" in ip else f"https://{ip}/v1"
         with pytest.raises(ValueError, match="public endpoint required"):
@@ -45,6 +52,7 @@ async def test_tun_dns_is_only_for_direct_sidecar_https_domains():
         for url, local, runtime, options in (
             (literal, False, config, {}),
             (CLOUD, False, remote, {}),
+            (CLOUD, False, remote, {"via_proxy": True, "local_proxy": True}),
             (CLOUD, True, config, {}),
             (CLOUD, False, config, {"proxy": True}),
             (CLOUD, False, config, {"via_proxy": True}),
@@ -53,6 +61,22 @@ async def test_tun_dns_is_only_for_direct_sidecar_https_domains():
             with pytest.raises(AppError) as exc:
                 await check_endpoint(url, local, runtime, dns(ip), **options)
             assert exc.value.code == ErrorCode.E_VALIDATION_SCHEMA_ERROR
+
+
+def test_gnome_proxy_skips_zero_port_and_brackets_ipv6(monkeypatch):
+    values = {
+        ("org.gnome.system.proxy", "mode"): "'manual'\n",
+        ("org.gnome.system.proxy.https", "host"): "'127.0.0.1'\n",
+        ("org.gnome.system.proxy.https", "port"): "0\n",
+        ("org.gnome.system.proxy.http", "host"): "'::1'\n",
+        ("org.gnome.system.proxy.http", "port"): "7890\n",
+    }
+
+    def fake_output(cmd, **kwargs):
+        return values[(cmd[2], cmd[3])]
+
+    monkeypatch.setattr(subprocess, "check_output", fake_output)
+    assert _gnome() == "http://[::1]:7890"
 
 
 @pytest.mark.parametrize(

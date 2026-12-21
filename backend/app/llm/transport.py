@@ -10,7 +10,7 @@ import httpx
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.llm.pool import HttpPool
-from app.platform.network import address, check_endpoint
+from app.platform.network import address, check_endpoint, is_tun_fake_ip
 
 __all__ = ["HttpPool", "TunnelStream"]
 
@@ -21,18 +21,41 @@ def timeout(seconds):
     return httpx.Timeout(connect=5, write=15, pool=3, read=seconds)
 
 
-async def pin(url, local, config, resolver, *, proxy=False, via_proxy=False):
+async def resolve_pin_addresses(
+    url, local, config, resolver, *, proxy=False, via_proxy=False, local_proxy=False
+):
     try:
-        addresses = await check_endpoint(
-            url, local, config, resolver, proxy=proxy, connecting=True, via_proxy=via_proxy
+        return await check_endpoint(
+            url,
+            local,
+            config,
+            resolver,
+            proxy=proxy,
+            connecting=True,
+            via_proxy=via_proxy,
+            local_proxy=local_proxy,
         )
     except AppError as exc:
         if exc.code != E.E_VALIDATION_SCHEMA_ERROR:
             raise
         raise AppError(E.E_NETWORK_PROXY_ERROR if proxy else E.E_AUTH_FORBIDDEN) from None
-    # Prefer IPv4 (including mapped answers) before any IPv6-only TUN route.
+
+
+async def pin(url, local, config, resolver, *, proxy=False, via_proxy=False, local_proxy=False):
+    addresses = await resolve_pin_addresses(
+        url,
+        local,
+        config,
+        resolver,
+        proxy=proxy,
+        via_proxy=via_proxy,
+        local_proxy=local_proxy,
+    )
+    # Prefer real public IPs before synthetic TUN answers, and IPv4 before IPv6.
     # Select once before dispatch, never replay a potentially billable POST.
-    return str(min(map(address, addresses), key=lambda ip: (ip.version, int(ip))))
+    return str(
+        min(map(address, addresses), key=lambda ip: (is_tun_fake_ip(ip), ip.version, int(ip)))
+    )
 
 
 class TunnelStream(httpcore.AsyncNetworkStream):
@@ -101,13 +124,14 @@ class ProxyTransport(httpx.AsyncHTTPTransport):
 
 
 class PinnedTransport(httpx.AsyncBaseTransport):
-    def __init__(self, provider, proxy, config, resolver, transport=None):
+    def __init__(self, provider, proxy, config, resolver, transport=None, *, local_proxy=False):
         self.base = provider.base_url
         self.local = provider.is_local
         self.origin = httpx.URL(self.base)
         self.resolver = resolver
         self.config = config
         self.proxy = proxy
+        self.local_proxy = bool(proxy and local_proxy)
         self.inner = transport or (
             ProxyTransport(proxy, self.origin.raw_host.decode(), config, resolver)
             if proxy
@@ -121,9 +145,24 @@ class PinnedTransport(httpx.AsyncBaseTransport):
             self.origin.netloc,
         ) or not url.path.startswith(self.origin.path.rstrip("/") + "/"):
             raise AppError(E.E_AUTH_FORBIDDEN)
-        ip = await pin(
-            self.base, self.local, self.config, self.resolver, via_proxy=bool(self.proxy)
+        addresses = await resolve_pin_addresses(
+            self.base,
+            self.local,
+            self.config,
+            self.resolver,
+            via_proxy=bool(self.proxy),
+            local_proxy=self.local_proxy,
         )
+        parsed_ips = [address(item) for item in addresses]
+        if self.proxy and self.local_proxy and all(is_tun_fake_ip(ip) for ip in parsed_ips):
+            # Local loopback proxy alongside workstation TUN fake-IP DNS: send
+            # the verified public hostname to the local proxy while TunnelStream
+            # strictly authenticates TLS against self.origin.
+            target_host = self.origin.raw_host.decode("ascii")
+        else:
+            target_host = str(
+                min(parsed_ips, key=lambda ip: (is_tun_fake_ip(ip), ip.version, int(ip)))
+            )
         request.headers["host"] = self.origin.netloc.decode("ascii")
         request.headers.pop("cookie", None)
         # Keep the original request URL for httpx cookie handling; never send cookies.
@@ -136,7 +175,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
             extensions["sni_hostname"] = self.origin.raw_host.decode("ascii")
         pinned = httpx.Request(
             request.method,
-            url.copy_with(host=ip),
+            url.copy_with(host=target_host),
             headers=request.headers,
             stream=request.stream,
             extensions=extensions,
@@ -185,8 +224,10 @@ class Lease:
             ) from None
 
 
-def new_lease(provider, url, config, resolver, mock):
-    transport = PinnedTransport(provider, url, config, resolver, mock)
+def new_lease(provider, url, config, resolver, mock, *, local_proxy=False):
+    transport = PinnedTransport(
+        provider, url, config, resolver, mock, local_proxy=local_proxy
+    )
     client = httpx.AsyncClient(
         transport=transport,
         http2=True,

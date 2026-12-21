@@ -84,20 +84,29 @@ async def resolve(host, port):
 
 
 async def check_endpoint(
-    url, local, config, resolver=resolve, *, proxy=False, connecting=False, via_proxy=False
+    url,
+    local,
+    config,
+    resolver=resolve,
+    *,
+    proxy=False,
+    connecting=False,
+    via_proxy=False,
+    local_proxy=False,
 ):
     p = urlsplit(url)
     host = p.hostname
     port = p.port or {"http": 80, "https": 443, "socks5": 1080}[p.scheme]
     field = "proxy" if proxy else "base_url"
     literal = address(host)
-    # Only the workstation's TUN can interpret synthetic DNS answers. Never use
-    # them as configured literals, proxy endpoints, or remote proxy destinations.
+    # Only the workstation's TUN (or a loopback proxy running on the same
+    # workstation) can interpret synthetic DNS answers. Never allow them as
+    # configured literals, proxy endpoints, or remote proxy destinations.
     allow_tun = (
         config.mode == "sidecar"
         and not local
         and not proxy
-        and not via_proxy
+        and (not via_proxy or local_proxy)
         and literal is None
         and p.scheme == "https"
     )

@@ -1,4 +1,5 @@
 import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/core/routing/route_options.dart';
 import 'package:ai_translator/core/widgets/error_feedback.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
@@ -452,7 +453,6 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
   late Map<String, String> displayNames;
   ProxyMode proxyMode = ProxyMode.direct;
   bool clearKey = false;
-  bool reauthorized = false;
   bool saving = false;
   bool fetchingModels = false;
   String? formMessage;
@@ -515,6 +515,41 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
       AdapterType.mistral_ocr => 'https://api.mistral.ai/v1',
       AdapterType.mineru_ocr => 'http://127.0.0.1:8000',
     };
+  }
+
+  String get _apiKeyHint {
+    if (savedProvider?.hasApiKey == true) {
+      if (clearKey) return '保存后将清除已保存的 API Key';
+      final last4 = savedProvider?.keyLast4;
+      final suffix = last4 != null && last4.isNotEmpty ? '（尾号 ****$last4）' : '';
+      return '已保存$suffix，留空保持不变，输入新 Key 自动覆盖';
+    }
+    return isLocal ? '本机服务可留空' : '输入 API Key（保存后不回显，再次输入自动覆盖）';
+  }
+
+  String? get _apiKeyHelper {
+    if (clearKey) return '保存后将清除已保存的 API Key';
+    if (isLocal) return '本机服务可留空';
+    return null;
+  }
+
+  String? get _connectionChangeWarning {
+    final original = savedProvider;
+    if (original == null) return null;
+    final pending = ProvidersController.pendingSecretResubmission(
+      original,
+      _buildWrite(),
+    );
+    if (pending.keyRequired && pending.headersRequired) {
+      return '接口地址、协议或代理已变更：为防旧凭证误发至新地址，请输入新 API Key（或勾选清除）并更新/清空自定义请求头。';
+    }
+    if (pending.keyRequired) {
+      return '接口地址、协议或代理已变更：为防旧密钥误发至新地址，请输入新 API Key 或勾选“清除已保存的 API Key”。';
+    }
+    if (pending.headersRequired) {
+      return '接口地址、协议或代理已变更：为防旧请求头误发至新地址，请重新提交或清空自定义请求头。';
+    }
+    return null;
   }
 
   String get headersStatus {
@@ -612,6 +647,37 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     });
   }
 
+  String _formatError(Object error) => switch (error) {
+    final ApiException e => e.message,
+    final FormatException e => e.message,
+    final StateError e => e.message,
+    _ => error.toString(),
+  };
+
+  ProviderWrite _buildWrite() {
+    final keyText = apiKey.text.trim();
+    return ProviderWrite(
+      name: name.text.trim(),
+      adapterType: adapter,
+      baseUrl: baseUrl.text.trim(),
+      isLocal: isLocal,
+      enabled: enabled,
+      proxy: proxyMode == ProxyMode.direct && savedProvider?.proxy == null
+          ? null
+          : ProxyConfig(
+              mode: proxyMode,
+              url: proxyMode == ProxyMode.manual ? proxyUrl.text.trim() : null,
+            ),
+      models: modelProfiles,
+      apiKey: clearKey
+          ? null
+          : keyText.isEmpty
+          ? undefined
+          : keyText,
+      headers: pendingHeaders == null ? undefined : pendingHeaders!.headers,
+    );
+  }
+
   Future<ProviderDto?> _saveProvider({required bool close}) async {
     if (name.text.trim().isEmpty || baseUrl.text.trim().isEmpty) {
       setState(() => formMessage = '请填写名称与 Base URL。');
@@ -622,43 +688,22 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
       formMessage = null;
     });
     try {
-      final write = ProviderWrite(
-        name: name.text.trim(),
-        adapterType: adapter,
-        baseUrl: baseUrl.text.trim(),
-        isLocal: isLocal,
-        enabled: enabled,
-        proxy: proxyMode == ProxyMode.direct && savedProvider?.proxy == null
-            ? null
-            : ProxyConfig(
-                mode: proxyMode,
-                url: proxyMode == ProxyMode.manual
-                    ? proxyUrl.text.trim()
-                    : null,
-              ),
-        models: modelProfiles,
-        apiKey: clearKey
-            ? null
-            : apiKey.text.isEmpty
-            ? undefined
-            : apiKey.text,
-        headers: pendingHeaders == null ? undefined : pendingHeaders!.headers,
-      );
+      final write = _buildWrite();
       final saved = await ref
           .read(providersControllerProvider.notifier)
-          .saveProvider(
-            write,
-            original: savedProvider,
-            reauthorized: reauthorized,
-          );
+          .saveProvider(write, original: savedProvider);
       savedProvider = saved;
+      baseUrl.text = saved.baseUrl;
+      apiKey.clear();
+      clearKey = false;
+      pendingHeaders = null;
       await ref
           .read(sessionControllerProvider.notifier)
           .saveModelDisplayNames(saved.providerId, displayNames);
       if (close && mounted) Navigator.of(context).pop(saved);
       return saved;
     } catch (error) {
-      if (mounted) setState(() => formMessage = '保存失败：$error');
+      if (mounted) setState(() => formMessage = '保存失败：${_formatError(error)}');
       return null;
     } finally {
       if (mounted) setState(() => saving = false);
@@ -763,7 +808,9 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
         ].join('\n');
       });
     } catch (error) {
-      if (mounted) setState(() => formMessage = '获取官方模型列表失败：$error');
+      if (mounted) {
+        setState(() => formMessage = '获取官方模型列表失败：${_formatError(error)}');
+      }
     } finally {
       if (mounted) setState(() => fetchingModels = false);
     }
@@ -800,6 +847,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
             ),
             TextField(
               controller: baseUrl,
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: 'Base URL（含版本根）',
                 hintText: baseUrlHint,
@@ -832,22 +880,45 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
             if (proxyMode == ProxyMode.manual)
               TextField(
                 controller: proxyUrl,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(labelText: '无凭证代理 URL'),
               ),
             TextField(
               controller: apiKey,
               obscureText: true,
               maxLength: 4096,
+              onChanged: (value) {
+                setState(() {
+                  if (value.trim().isNotEmpty && clearKey) {
+                    clearKey = false;
+                  }
+                });
+              },
               decoration: InputDecoration(
-                labelText: 'API Key（空白=省略保留；不会回填）',
-                helperText: isLocal ? '本机服务可留空' : null,
+                labelText: 'API Key',
+                hintText: _apiKeyHint,
+                helperText: _apiKeyHelper,
               ),
             ),
             if (savedProvider?.hasApiKey == true)
               CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
                 value: clearKey,
-                onChanged: (value) => setState(() => clearKey = value ?? false),
-                title: const Text('显式清除 API Key（api_key=null）'),
+                onChanged: (value) => setState(() {
+                  clearKey = value ?? false;
+                  if (clearKey) apiKey.clear();
+                }),
+                title: const Text('清除已保存的 API Key'),
+              ),
+            if (_connectionChangeWarning != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  _connectionChangeWarning!,
+                  key: const Key('provider-connection-secret-hint'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
             OutlinedButton.icon(
               onPressed: saving ? null : _editHeaders,
@@ -914,15 +985,6 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                     ),
                   ],
                 ),
-              ),
-            if (savedProvider != null &&
-                (savedProvider!.hasApiKey ||
-                    savedProvider!.headerNames.isNotEmpty))
-              CheckboxListTile(
-                value: reauthorized,
-                onChanged: (value) =>
-                    setState(() => reauthorized = value ?? false),
-                title: const Text('连接变化时已重新提交或显式清除全部秘密'),
               ),
             if (formMessage != null)
               Padding(

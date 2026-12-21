@@ -455,4 +455,89 @@ void main() {
     expect(saved.models[2].contextWindow, 65536);
     expect(saved.models[2].maxTokens, 16384);
   });
+
+  testWidgets(
+    'saved API key stays hidden, overwrites automatically on new input, and requires no reauth checkbox',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final api = MockApiClient();
+      final original = ProviderDto(
+        name: 'DeepSeek',
+        adapterType: AdapterType.openai_compatible,
+        baseUrl: 'https://api.deepseek.com/v1',
+        models: const [
+          ModelProfile(modelId: 'deepseek-chat', contextWindow: 128000),
+        ],
+        providerId: 'p-key',
+        hasApiKey: true,
+        keyLast4: '9876',
+        headerNames: const [],
+        createdAt: DateTime.utc(2026),
+      );
+      ProviderWrite? submitted;
+      when(() => api.updateProvider('p-key', any())).thenAnswer((inv) async {
+        submitted = inv.positionalArguments.last as ProviderWrite;
+        return _savedProvider(submitted!, 'p-key');
+      });
+      when(() => api.listProviders()).thenAnswer((_) async => [original]);
+
+      await tester.pumpWidget(
+        testPage(
+          const ProvidersPanel(),
+          session: readySession(client: api, providers: [original]),
+        ),
+      );
+      await tester.tap(find.text('DeepSeek · OpenAI兼容'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+
+      // Never shows old reauthorization checkbox or saved key plaintext.
+      expect(find.textContaining('全部秘密'), findsNothing);
+      final fields = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      final baseUrlField = tester.widget<TextField>(fields.at(1));
+      final apiKeyField = tester.widget<TextField>(fields.at(2));
+      expect(apiKeyField.controller!.text, isEmpty);
+      expect(
+        apiKeyField.decoration!.hintText,
+        '已保存（尾号 ****9876），留空保持不变，输入新 Key 自动覆盖',
+      );
+      expect(find.byKey(const Key('provider-connection-secret-hint')), findsNothing);
+
+      // Changing Base URL with empty API key shows friendly warning and blocks save.
+      await tester.enterText(fields.at(1), 'https://new.deepseek.example/v1');
+      await tester.pump();
+      expect(
+        find.byKey(const Key('provider-connection-secret-hint')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Bad state'), findsNothing);
+      expect(find.textContaining('请重新输入新的 API Key'), findsOneWidget);
+      verifyNever(() => api.updateProvider(any(), any()));
+
+      // Entering a new API key clears the warning and automatically overwrites on save.
+      expect(baseUrlField.controller!.text, 'https://new.deepseek.example/v1');
+      await tester.enterText(fields.at(2), 'sk-brand-new-secret');
+      await tester.pump();
+      expect(
+        find.byKey(const Key('provider-connection-secret-hint')),
+        findsNothing,
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      verify(() => api.updateProvider('p-key', any())).called(1);
+      expect(submitted?.baseUrl, 'https://new.deepseek.example/v1');
+      expect(submitted?.apiKeyValue, 'sk-brand-new-secret');
+      expect(find.byType(ProviderEditDialog), findsNothing);
+    },
+  );
 }

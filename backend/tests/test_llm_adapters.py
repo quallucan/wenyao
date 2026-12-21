@@ -668,6 +668,74 @@ async def test_numeric_connect_preserves_tls_and_host(monkeypatch, scheme):
     assert names == (["localhost", "llm.example"] if scheme == "https" else ["llm.example"])
 
 
+async def test_local_proxy_with_tun_fake_ip_connects_by_hostname_and_verifies_tls(monkeypatch):
+    names = []
+    writes = []
+    replies = iter(
+        [
+            b"HTTP/1.1 200 Connection Established\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}",
+        ]
+    )
+
+    class Socket(httpcore.AsyncNetworkStream):
+        async def read(self, max_bytes, timeout=None):
+            return next(replies)
+
+        async def write(self, buffer, timeout=None):
+            writes.append(buffer)
+
+        async def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+            assert ssl_context.check_hostname and ssl_context.verify_mode == ssl.CERT_REQUIRED
+            names.append(server_hostname)
+            return self
+
+        async def aclose(self):
+            pass
+
+        def get_extra_info(self, info):
+            return None
+
+    async def connect(self, host, port, **kwargs):
+        assert (host, port) == ("127.0.0.1", 7890)
+        return Socket()
+
+    async def resolve(host, port):
+        if host in ("127.0.0.1", "localhost"):
+            return {"127.0.0.1"}
+        if host == "proxy.corp.example":
+            return {"93.184.216.34"}
+        assert host == "api.deepseek.com"
+        return {"198.18.1.77", "2001:2::129"}
+
+    async def gnome_proxy():
+        return "http://127.0.0.1:7890"
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect)
+    pool = HttpPool(Config(), resolve, proxy_resolver=gnome_proxy)
+    p = provider(base="https://api.deepseek.com/v1")
+    try:
+        async with (
+            pool.lease(p, 1, Proxy(mode="system")) as lease,
+            lease.request("POST", p.base_url + "/chat/completions", 30) as response,
+        ):
+            assert await response.aread() == b"{}"
+
+        # Remote (non-loopback) proxy must still reject TUN synthetic answers.
+        with pytest.raises(AppError) as err:
+            async with (
+                pool.lease(p, 2, Proxy(mode="manual", url="http://proxy.corp.example:8080")) as lease,
+                lease.request("POST", p.base_url + "/chat/completions", 30),
+            ):
+                pass
+        assert err.value.code == E.E_AUTH_FORBIDDEN
+    finally:
+        await pool.aclose()
+    assert b"CONNECT api.deepseek.com:443 HTTP/1.1" in b"".join(writes)
+    assert b"host: api.deepseek.com" in b"".join(writes).lower()
+    assert names == ["api.deepseek.com"]
+
+
 async def test_retry_after_shared_window():
     clock = FakeClock()
 

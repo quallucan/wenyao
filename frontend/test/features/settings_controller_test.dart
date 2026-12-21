@@ -75,11 +75,11 @@ void main() {
   });
 
   test(
-    'provider endpoint change requires reauthorization before update',
+    'provider endpoint change automatically allows new or cleared API key and blocks silent retention',
     () async {
       final api = MockApiClient();
       final original = provider();
-      final write = ProviderWrite(
+      final retainedWrite = ProviderWrite(
         name: original.name,
         adapterType: original.adapterType,
         baseUrl: 'https://new.example',
@@ -90,20 +90,56 @@ void main() {
       );
       final controller = container.read(providersControllerProvider.notifier);
       await expectLater(
-        controller.saveProvider(write, original: original),
-        throwsStateError,
+        controller.saveProvider(retainedWrite, original: original),
+        throwsFormatException,
       );
       verifyNever(() => api.updateProvider(any(), any()));
 
-      when(() => api.updateProvider(original.providerId, write))
+      // Trailing slash and equivalent direct proxy are not treated as changes.
+      final equivalentWrite = ProviderWrite(
+        name: original.name,
+        adapterType: original.adapterType,
+        baseUrl: 'https://old.example/',
+        proxy: const ProxyConfig(),
+        models: original.models,
+      );
+      when(() => api.updateProvider(original.providerId, equivalentWrite))
           .thenAnswer((_) async => original);
       when(() => api.listProviders()).thenAnswer((_) async => [original]);
-      await controller.saveProvider(
-        write,
-        original: original,
-        reauthorized: true,
+      await controller.saveProvider(equivalentWrite, original: original);
+      verify(
+        () => api.updateProvider(original.providerId, equivalentWrite),
+      ).called(1);
+
+      // Submitting a new API key on endpoint change overwrites automatically.
+      final overwriteWrite = ProviderWrite(
+        name: original.name,
+        adapterType: original.adapterType,
+        baseUrl: 'https://new.example',
+        models: original.models,
+        apiKey: 'sk-fresh-key',
       );
-      verify(() => api.updateProvider(original.providerId, write)).called(1);
+      when(() => api.updateProvider(original.providerId, overwriteWrite))
+          .thenAnswer((_) async => original);
+      await controller.saveProvider(overwriteWrite, original: original);
+      verify(
+        () => api.updateProvider(original.providerId, overwriteWrite),
+      ).called(1);
+
+      // Explicitly clearing API key on endpoint change also succeeds.
+      final clearWrite = ProviderWrite(
+        name: original.name,
+        adapterType: original.adapterType,
+        baseUrl: 'https://new.example',
+        models: original.models,
+        apiKey: null,
+      );
+      when(() => api.updateProvider(original.providerId, clearWrite))
+          .thenAnswer((_) async => original);
+      await controller.saveProvider(clearWrite, original: original);
+      verify(
+        () => api.updateProvider(original.providerId, clearWrite),
+      ).called(1);
     },
   );
 
