@@ -98,7 +98,7 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
         ? await showDialog<bool>(
             context: context,
             builder: (dialogContext) => AlertDialog(
-              title: const Text('关闭 AI Translator？'),
+              title: const Text('关闭 文鳐？'),
               content: const Text('即时翻译将取消，文档将保存断点并暂停。'),
               actions: [
                 TextButton(
@@ -163,6 +163,58 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
                     extended: expanded,
                     minWidth: 72,
                     minExtendedWidth: 208,
+                    leading: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                      child: expanded
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Image.asset(
+                                  'assets/icons/app_icon.png',
+                                  width: 34,
+                                  height: 34,
+                                  filterQuality: FilterQuality.high,
+                                ),
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '文鳐',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleMedium,
+                                      ),
+                                      Text(
+                                        session.health?.appVersion ??
+                                            '0.1.0-alpha1',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.labelSmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Tooltip(
+                              message:
+                                  '文鳐 ${session.health?.appVersion ?? '0.1.0-alpha1'}',
+                              child: Image.asset(
+                                'assets/icons/app_icon.png',
+                                width: 36,
+                                height: 36,
+                                filterQuality: FilterQuality.high,
+                              ),
+                            ),
+                    ),
                     selectedIndex: index,
                     onDestinationSelected: widget.navigationShell.goBranch,
                     labelType: expanded
@@ -329,8 +381,9 @@ final class TopStatusBar extends ConsumerWidget {
                 onPressed: () => showDialog<void>(
                   context: context,
                   builder: (dialogContext) => AlertDialog(
-                    title: Text('后端诊断 · $healthLabel'),
+                    title: Text('文鳐 · 后端诊断（$healthLabel）'),
                     content: SelectableText(
+                      '版本 ${session.health?.appVersion ?? '0.1.0-alpha1'}\n'
                       'API ${session.health?.apiVersion ?? '-'}\n'
                       'DB ${session.health?.db ?? '-'}\nTypst ${session.health?.typstAvailable ?? false}\n'
                       '信任域 ${session.trustDomainKey}',

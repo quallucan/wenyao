@@ -15,7 +15,7 @@ migration:
     - platform: root
       create_revision: 8005793c35626234e1894e38e11fdf6ebff8faca
       base_revision: 8005793c35626234e1894e38e11fdf6ebff8faca
-    - platform: windows
+    - platform: linux
       create_revision: 8005793c35626234e1894e38e11fdf6ebff8faca
       base_revision: 8005793c35626234e1894e38e11fdf6ebff8faca
 

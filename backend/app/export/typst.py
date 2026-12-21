@@ -336,7 +336,7 @@ class TypstExportEngine:
             if s.isprintable() and not s.isspace()
         ):
             raise AppError(E.E_EXPORT_FONT_MISSING)
-        product = (tag + " · " if tag else "") + "AI Translator"
+        product = (tag + " · " if tag else "") + "文鳐"
         template = f"#let source-name = {string(name[:48])}\n#let product = {string(product)}\n#let font-size = {style.font_pt}pt\n#let margins = {style.margin_mm}mm\n#let sheet = {string('us-letter' if style.paper == 'letter' else 'a4')}\n"
         try:
             template += self.fonts.template.read_text(encoding="utf-8") + "\n"

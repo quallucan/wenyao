@@ -48,6 +48,7 @@ def test_catalog_and_system(client, samples, paths):
     installed = client.app.state.container.fonts.typst_available
     assert client.get(BASE + "/health").json() == dict(
         samples[1]["response"],
+        app_version=Config().app_version,
         status="ready" if installed else "degraded",
         typst_available=installed,
     )

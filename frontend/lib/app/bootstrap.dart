@@ -49,13 +49,25 @@ final class _StartupView extends StatelessWidget {
     body: Center(
       child: Semantics(
         liveRegion: true,
-        label: 'AI Translator 正在启动',
+        label: '文鳐 正在启动',
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset('assets/icons/app_icon.png', width: 72, height: 72),
-            SizedBox(height: 20),
-            CircularProgressIndicator(),
+            Image.asset(
+              'assets/icons/app_icon.png',
+              width: 84,
+              height: 84,
+              filterQuality: FilterQuality.high,
+            ),
+            const SizedBox(height: 12),
+            Text('文鳐', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 4),
+            Text(
+              '0.1.0-alpha1',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 20),
+            const CircularProgressIndicator(),
           ],
         ),
       ),
@@ -69,7 +81,7 @@ final class _RecoveryView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final missingSidecar =
-        diagnostic.contains('ai-translator-backend.exe') ||
+        diagnostic.contains('ai-translator-backend') ||
         diagnostic.contains('系统找不到指定的文件') ||
         diagnostic.contains('No such file or directory');
     return Scaffold(
@@ -98,7 +110,7 @@ final class _RecoveryView extends ConsumerWidget {
                 if (missingSidecar) ...[
                   const SizedBox(height: 12),
                   const Text(
-                    '未找到 ai-translator-backend.exe。请确认它位于应用目录的 backend 子目录中，或改用远程后端。',
+                    '未找到本地后端程序（ai-translator-backend）。请确认它位于应用目录的 backend 子目录中，或改用远程后端。',
                   ),
                 ],
                 const SizedBox(height: 20),

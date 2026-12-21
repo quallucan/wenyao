@@ -95,17 +95,89 @@ final class WindowsClientSecretStore implements ClientSecretStore {
   }
 }
 
-/// V2 adapter boundary. No plaintext fallback is provided by design.
+/// Linux Secret Service adapter via libsecret's `secret-tool` CLI.
+/// Secrets are transferred strictly over stdin; no plaintext fallback exists.
 final class LinuxClientSecretStore implements ClientSecretStore {
-  const LinuxClientSecretStore();
-  Never _unsupported() => throw UnsupportedError(
-    'Linux Secret Service adapter is scheduled for V2',
-  );
+  const LinuxClientSecretStore({this.executable = 'secret-tool'});
+
+  final String executable;
+  static const _service = 'AITranslator';
+
+  static String _account(String reference) {
+    if (reference.isEmpty || reference.contains(RegExp(r'[\r\n]'))) {
+      throw ArgumentError.value(reference, 'credentialReference');
+    }
+    return reference;
+  }
+
   @override
-  Future<String?> read(String credentialReference) => _unsupported();
+  Future<String?> read(String credentialReference) async {
+    _requireLinux();
+    final account = _account(credentialReference);
+    final result = await Process.run(executable, [
+      'lookup',
+      'service',
+      _service,
+      'account',
+      account,
+    ]);
+    if (result.exitCode == 0) {
+      final value = (result.stdout as String).trimRight();
+      return value.isEmpty ? null : value;
+    }
+    if (result.exitCode == 1) return null;
+    throw StateError(
+      'Linux Secret Service read failed (exit ${result.exitCode})',
+    );
+  }
+
   @override
-  Future<void> write(String credentialReference, String secret) =>
-      _unsupported();
+  Future<void> write(String credentialReference, String secret) async {
+    _requireLinux();
+    if (secret.isEmpty || secret.length > 4096) {
+      throw ArgumentError('Invalid secret length');
+    }
+    final account = _account(credentialReference);
+    final process = await Process.start(executable, [
+      'store',
+      '--label=文鳐 (AI Translator)',
+      'service',
+      _service,
+      'account',
+      account,
+    ]);
+    process.stdin.write(secret);
+    await process.stdin.flush();
+    await process.stdin.close();
+    final code = await process.exitCode;
+    if (code != 0) {
+      throw StateError('Linux Secret Service write failed (exit $code)');
+    }
+  }
+
   @override
-  Future<void> delete(String credentialReference) => _unsupported();
+  Future<void> delete(String credentialReference) async {
+    _requireLinux();
+    final account = _account(credentialReference);
+    final result = await Process.run(executable, [
+      'clear',
+      'service',
+      _service,
+      'account',
+      account,
+    ]);
+    if (result.exitCode != 0 && result.exitCode != 1) {
+      throw StateError(
+        'Linux Secret Service delete failed (exit ${result.exitCode})',
+      );
+    }
+  }
+
+  static void _requireLinux() {
+    if (!Platform.isLinux) {
+      throw UnsupportedError(
+        'Linux Secret Service is only available on Linux',
+      );
+    }
+  }
 }

@@ -356,8 +356,8 @@ def test_sidecar(tmp_path, shutdown):
             "port": ready["port"],
             "pid": p.pid,
             "api_version": "v1",
-            "app_version": "1.0.0",
-            "version": "1.0.0",
+            "app_version": "0.1.0-alpha1",
+            "version": "0.1.0-alpha1",
         }
         assert 0 < ready["port"] <= 65535 and ready["pid"] > 0
         with httpx.Client(

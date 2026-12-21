@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=文鳐
+Name[en]=Wenyao
+GenericName=AI Academic Translator
+GenericName[zh_CN]=科研 AI 翻译与词典
+Comment=LLM-powered academic dictionary and document translator for Physics & AI research
+Comment[zh_CN]=面向物理学与人工智能科研的大语言模型翻译与词典软件
+Exec=wenyao %F
+Icon=wenyao
+Terminal=false
+Categories=Education;Science;
+Keywords=translator;dictionary;LLM;academic;physics;AI;PDF;markdown;翻译;词典;科研;文鳐;
+StartupNotify=true
+StartupWMClass=io.wenyao.ai_translator
+MimeType=application/pdf;text/markdown;text/plain;application/vnd.openxmlformats-officedocument.wordprocessingml.document;text/x-tex;

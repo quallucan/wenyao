@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.wenyao.translator</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>文鳐</name>
+  <name xml:lang="en">Wenyao</name>
+  <summary>面向物理学与人工智能科研的大语言模型翻译与词典工作台</summary>
+  <summary xml:lang="en">LLM-powered academic dictionary and document translator for Physics and AI research</summary>
+  <description>
+    <p>
+      文鳐（Wenyao）是一款完全由大语言模型驱动的类词典与多场景科研翻译桌面软件，聚焦物理学与人工智能科研文献阅读与写作场景。
+      提供词典查询、文本翻译、支持公式保护与图表分离的 PDF/DOCX/Markdown/LaTeX/TXT 文档翻译，并支持导出连贯学术 Markdown 与 Typst PDF。
+    </p>
+  </description>
+  <launchable type="desktop-id">wenyao.desktop</launchable>
+  <provides>
+    <binary>wenyao</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0-alpha1" date="2026-12-21">
+      <description>
+        <p>First public alpha release (0.1.0-alpha1) with Windows Portable/Installer and Linux .deb/AppImage builds.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+</component>

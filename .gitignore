@@ -4,6 +4,7 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+*.iml
 *.swp
 *.swo
 
@@ -36,6 +37,8 @@ frontend/.flutter-plugins-dependencies
 frontend/.packages
 frontend/build/
 frontend/.pub-cache/
+frontend/linux/flutter/ephemeral/
+frontend/.fe-polish-worker-done.*
 
 # Backend common build/runtime artifacts (future implementation)
 backend/__pycache__/

@@ -11,7 +11,7 @@ class Config:
     parent_pid: int | None = None
     token: str | None = field(default=None, repr=False)
     remote_bearer: str | None = field(default=None, repr=False)
-    app_version: str = "1.0.0"
+    app_version: str = "0.1.0-alpha1"
     api_version: str = "v1"
     max_upload_bytes: int = 104857600
     max_body_bytes: int = 8 * 1024 * 1024

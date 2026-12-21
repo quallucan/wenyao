@@ -42,7 +42,7 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
             await c.close()
 
     app = FastAPI(
-        title="AI Translator",
+        title="文鳐",
         version=c.config.app_version,
         docs_url=None,
         redoc_url=None,
@@ -140,7 +140,7 @@ def cli():
             )
         )
     except Exception:  # noqa: BLE001 - never leak startup exception text to the parent
-        print("AI Translator: backend unavailable", file=sys.stderr, flush=True)
+        print("文鳐: backend unavailable", file=sys.stderr, flush=True)
         raise SystemExit(1) from None
 
 

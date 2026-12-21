@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.0-alpha1)"
+        required: true
+        default: "0.1.0-alpha1"
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+    steps:
+      - id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VER="${{ inputs.version }}"
+          else
+            VER="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          if [[ "${VER}" == *"-"* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-windows:
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: master
+          cache: true
+
+      - name: Provision backend & build frozen Windows sidecar
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run python packaging/fetch_export_tools.py
+          uv run python packaging/build_sidecar.py
+
+      - name: Build Flutter Windows Release
+        working-directory: frontend
+        run: |
+          flutter pub get
+          flutter build windows --release
+
+      - name: Assemble Windows Portable ZIP & Inno Setup Installer
+        shell: pwsh
+        run: |
+          uv run --directory backend python ../packaging/windows/build_windows.py `
+            --version "${{ needs.meta.outputs.version }}" `
+            --output-dir "dist/release/${{ needs.meta.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-portable.zip
+            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-setup.exe
+
+  build-linux:
+    needs: meta
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libblkid-dev libsecret-1-dev \
+            dpkg-dev desktop-file-utils file
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: master
+          cache: true
+
+      - name: Provision backend & build frozen Linux sidecar
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run python packaging/fetch_export_tools.py
+          uv run python packaging/build_sidecar.py
+
+      - name: Build Flutter Linux Release
+        working-directory: frontend
+        run: |
+          flutter pub get
+          flutter build linux --release
+
+      - name: Build Debian/Ubuntu .deb & Linux AppImage
+        run: |
+          chmod +x packaging/linux/build_deb.sh packaging/linux/build_appimage.sh packaging/linux/AppRun
+          ./packaging/linux/build_deb.sh "${{ needs.meta.outputs.version }}"
+          ./packaging/linux/build_appimage.sh "${{ needs.meta.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist/release/${{ needs.meta.outputs.version }}/wenyao_*_amd64.deb
+            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-x86_64.AppImage
+
+  publish:
+    needs: [meta, build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "文鳐 (Wenyao) v${{ needs.meta.outputs.version }}"
+          prerelease: ${{ needs.meta.outputs.prerelease }}
+          generate_release_notes: true
+          files: release-assets/*

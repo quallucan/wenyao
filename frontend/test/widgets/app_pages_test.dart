@@ -49,7 +49,7 @@ void main() {
 
     expect(
       find.text(
-        '未找到 ai-translator-backend.exe。请确认它位于应用目录的 backend 子目录中，或改用远程后端。',
+        '未找到本地后端程序（ai-translator-backend）。请确认它位于应用目录的 backend 子目录中，或改用远程后端。',
       ),
       findsOneWidget,
     );

@@ -56,7 +56,7 @@ Future<void> _initializeWindow() async {
       size: Size(clamped.width, clamped.height),
       minimumSize: const Size(960, 640),
       center: geometry.x < 0,
-      title: 'AI Translator',
+      title: '文鳐',
     ),
     () async {
       if (geometry.x >= 0) {

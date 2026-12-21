@@ -1,6 +1,6 @@
 [project]
 name = "ai-translator-backend"
-version = "1.0.0"
+version = "0.1.0a1"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",
@@ -12,6 +12,8 @@ dependencies = [
   "aiosqlite",
   "alembic",
   "keyring",
+  "secretstorage; sys_platform=='linux'",
+  "jeepney; sys_platform=='linux'",
   "idna",
   "pywin32; sys_platform=='win32'",
   "psutil; sys_platform=='win32'",

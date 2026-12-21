@@ -76,7 +76,7 @@ void main() {
 
   test('redaction scrubs quoted Windows paths containing spaces', () {
     const command =
-        r'Command: "E:\Working\Developement\AI Translator\frontend\build\backend\ai-translator-backend.exe" --mode sidecar';
+        r'Command: "C:\Program Files\AI Translator\backend\ai-translator-backend.exe" --mode sidecar';
 
     final output = ClientLogSink.redact(command);
 

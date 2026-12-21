@@ -17,14 +17,14 @@ final class AiTranslatorApp extends ConsumerWidget {
         ? AppDensity.compact
         : AppDensity.comfortable;
     return MaterialApp.router(
-      title: 'AI Translator',
+      title: '文鳐',
       debugShowCheckedModeBanner: false,
       routerConfig: ref.watch(appRouterProvider),
       theme: AppTheme.light(scalePercent: ui.scalePercent, density: density),
       darkTheme: AppTheme.dark(scalePercent: ui.scalePercent, density: density),
       themeMode: AppTheme.modeFromSetting(ui.theme),
       builder: (context, child) => Semantics(
-        label: 'AI Translator 学术翻译工作台',
+        label: '文鳐 学术翻译工作台',
         child: BootstrapGate(
           autoStart: autoBootstrap,
           child: child ?? const SizedBox(),
