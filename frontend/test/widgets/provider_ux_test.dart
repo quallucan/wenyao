@@ -131,7 +131,7 @@ void main() {
       expect(find.text('上下文窗口'), findsOneWidget);
       expect(find.text('最大输出 Token'), findsOneWidget);
       expect(find.text('提供商未返回上下文长度，请按需自行调整'), findsOneWidget);
-      expect(tester.widget<TextField>(fields.at(2)).controller!.text, '128000');
+      expect(tester.widget<TextField>(fields.at(2)).controller!.text, '256000');
       expect(tester.widget<TextField>(fields.at(3)).controller!.text, '16384');
       await tester.enterText(fields.at(0), 'gpt-4o-mini');
       await tester.enterText(fields.at(1), '快速科研模型');
@@ -325,7 +325,7 @@ void main() {
         find.textContaining('提供商未返回以下模型的上下文长度'),
         findsOneWidget,
       );
-      expect(find.text('上下文 128,000 · 最大输出 16,384'), findsOneWidget);
+      expect(find.text('上下文 256,000 · 最大输出 16,384'), findsOneWidget);
       await tester.ensureVisible(find.text('保存'));
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
@@ -333,7 +333,7 @@ void main() {
       verify(() => api.createProvider(any())).called(1);
       verify(() => api.updateProvider('p1', any())).called(1);
       expect(saved!.models.map((model) => model.modelId), ['official-a']);
-      expect(saved!.models.single.contextWindow, 128000);
+      expect(saved!.models.single.contextWindow, 256000);
       expect(saved!.models.single.maxTokens, 16384);
       expect(find.byType(ProviderEditDialog), findsNothing);
     },

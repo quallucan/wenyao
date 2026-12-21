@@ -572,7 +572,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
             displayName: original == null
                 ? ''
                 : displayNames[original.modelId] ?? '',
-            contextWindow: original?.contextWindow ?? 128000,
+            contextWindow: original?.contextWindow ?? 256000,
             maxTokens: original?.maxTokens ?? 16384,
             providerContextWindow: discoveredModel?.contextWindow,
           ),
@@ -732,7 +732,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
             modelProfiles.add(
               ModelProfile(
                 modelId: id,
-                contextWindow: 128000,
+                contextWindow: 256000,
                 maxTokens: 16384,
               ),
             );
