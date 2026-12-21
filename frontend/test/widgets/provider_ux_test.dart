@@ -81,8 +81,6 @@ void main() {
     expect(withoutLimits.toJson(), {
       'model_id': 'manual',
       'origin': 'remote',
-      'context_window': null,
-      'max_tokens': null,
     });
   });
 

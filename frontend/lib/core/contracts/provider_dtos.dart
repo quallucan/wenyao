@@ -499,8 +499,8 @@ final class ModelItem extends JsonDto {
   Json toJson() => {
     'model_id': modelId,
     'origin': origin.name,
-    'context_window': contextWindow,
-    'max_tokens': maxTokens,
+    if (contextWindow != null) 'context_window': contextWindow,
+    if (maxTokens != null) 'max_tokens': maxTokens,
   };
 }
 
