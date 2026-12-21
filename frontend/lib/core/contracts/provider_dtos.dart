@@ -459,22 +459,49 @@ final class DiagnosticResponse extends JsonDto {
 }
 
 final class ModelItem extends JsonDto {
-  const ModelItem({required this.modelId, required this.origin});
+  const ModelItem({
+    required this.modelId,
+    required this.origin,
+    this.contextWindow,
+    this.maxTokens,
+  });
   final String modelId;
   final ModelOrigin origin;
+  final int? contextWindow;
+  final int? maxTokens;
   factory ModelItem.fromJson(Json json) {
-    checkKeys(json, required: {'model_id', 'origin'});
+    checkKeys(
+      json,
+      required: {'model_id', 'origin'},
+      optional: {'context_window', 'max_tokens'},
+    );
     return ModelItem(
       modelId: stringValue(json['model_id']),
       origin: enumValue(json['origin'], ModelOrigin.values),
+      contextWindow: nullableInt(json['context_window']),
+      maxTokens: nullableInt(json['max_tokens']),
     );
   }
-  ModelItem copyWith({String? modelId, ModelOrigin? origin}) => ModelItem(
+  ModelItem copyWith({
+    String? modelId,
+    ModelOrigin? origin,
+    Object? contextWindow = undefined,
+    Object? maxTokens = undefined,
+  }) => ModelItem(
     modelId: modelId ?? this.modelId,
     origin: origin ?? this.origin,
+    contextWindow: contextWindow == undefined
+        ? this.contextWindow
+        : contextWindow as int?,
+    maxTokens: maxTokens == undefined ? this.maxTokens : maxTokens as int?,
   );
   @override
-  Json toJson() => {'model_id': modelId, 'origin': origin.name};
+  Json toJson() => {
+    'model_id': modelId,
+    'origin': origin.name,
+    'context_window': contextWindow,
+    'max_tokens': maxTokens,
+  };
 }
 
 final class ModelsResponse extends JsonDto {
