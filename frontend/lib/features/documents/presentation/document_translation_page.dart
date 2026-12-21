@@ -30,6 +30,22 @@ export 'package:ai_translator/features/documents/presentation/document_preview_s
 final documentDualPaneProvider = StateProvider<bool>((ref) => false);
 final documentPdfCompareProvider = StateProvider<bool>((ref) => true);
 
+String _formatTokens(int tokens) => tokens.toString().replaceAllMapped(
+  RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+  (match) => '${match[1]},',
+);
+
+ModelProfile? _modelForRoute(SessionState session, Route? route) {
+  if (route == null) return null;
+  for (final provider in session.providers) {
+    if (provider.providerId != route.providerId) continue;
+    for (final model in provider.models) {
+      if (model.modelId == route.modelId) return model;
+    }
+  }
+  return null;
+}
+
 final class DocumentTranslationPage extends ConsumerStatefulWidget {
   const DocumentTranslationPage({super.key, this.documentPicker});
   final Future<LocalFileGrant?> Function()? documentPicker;
@@ -381,6 +397,15 @@ final class _DocumentTranslationPageState
       );
     }
     final session = ref.watch(sessionControllerProvider);
+    final sessionController = ref.read(sessionControllerProvider.notifier);
+    final documentRoute = sessionController.routeFor(TaskType.document);
+    final documentModel = _modelForRoute(session, documentRoute);
+    final documentDisplayName = documentRoute == null
+        ? null
+        : sessionController.modelDisplayName(
+            documentRoute.providerId,
+            documentRoute.modelId,
+          );
     final formats =
         session.info?.formats.map((f) => f.name).join(' / ') ??
         'pdf / docx / markdown / txt';
@@ -430,7 +455,12 @@ final class _DocumentTranslationPageState
                             textAlign: TextAlign.center,
                           ),
                           Text(
-                            '上限 ${session.info?.maxUploadBytes ?? 104857600} 字节；本地路径拒收时自动回退 multipart。',
+                            documentModel == null
+                                ? '当前模型上下文大小：未配置文档翻译模型（请先前往设置配置）'
+                                : '当前模型上下文大小：${_formatTokens(documentModel.contextWindow)} tokens（$documentDisplayName · 最大输出 ${_formatTokens(documentModel.maxTokens)} tokens）',
+                            key: const Key('document-model-context-info'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                           FilledButton.icon(
                             key: const Key('document-import'),
@@ -804,6 +834,7 @@ final class _SelectedDocumentBody extends ConsumerWidget {
     final route = ref
         .read(sessionControllerProvider.notifier)
         .routeFor(TaskType.document);
+    final model = _modelForRoute(session, route);
     ProviderDto? provider;
     for (final item in session.providers) {
       if (item.providerId == route?.providerId) provider = item;
@@ -832,6 +863,16 @@ final class _SelectedDocumentBody extends ConsumerWidget {
             Text(
               '当前模型：${route == null ? '使用场景默认模型' : ref.read(sessionControllerProvider.notifier).modelDisplayName(route.providerId, route.modelId)}',
             ),
+            if (model != null) ...[
+              Text(
+                '模型上下文大小：${_formatTokens(model.contextWindow)} tokens（最大输出 ${_formatTokens(model.maxTokens)} tokens）',
+              ),
+              if ((model.contextWindow <= 16384 || model.maxTokens <= 4096) &&
+                  session.thinkingEnabled)
+                const Text(
+                  '提示：当前模型上下文或最大输出较小且已开启深度思考，长段落将自动分段并按需回退标准模式。',
+                ),
+            ],
             Text('数据去向：${privacy.label}'),
             Text('深度思考：${session.thinkingEnabled ? '已开启' : '已关闭'}'),
           ],

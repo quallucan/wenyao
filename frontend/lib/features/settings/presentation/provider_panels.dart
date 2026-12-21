@@ -26,6 +26,22 @@ String modelOriginDisplayLabel(ModelOrigin origin) => switch (origin) {
   ModelOrigin.both => '已配置（远端可用）',
 };
 
+String _formatTokenCount(int tokens) => tokens.toString().replaceAllMapped(
+  RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+  (match) => '${match[1]},',
+);
+
+int _derivedMaxTokens(int contextWindow) {
+  if (contextWindow <= 1) return 1;
+  final derived = (contextWindow ~/ 4).clamp(1024, 16384);
+  return derived < contextWindow ? derived : contextWindow - 1;
+}
+
+int _clampMaxTokensBelowContext(int maxTokens, int contextWindow) {
+  if (contextWindow <= 1) return 1;
+  return maxTokens.clamp(1, contextWindow - 1);
+}
+
 final class ProviderPreset {
   const ProviderPreset({
     required this.name,
@@ -527,6 +543,20 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
 
   Future<void> _editModel([int? index]) async {
     final original = index == null ? null : modelProfiles[index];
+    ModelItem? discoveredModel;
+    final providerId = savedProvider?.providerId;
+    if (providerId != null) {
+      final discovered = ref
+          .read(providersControllerProvider)
+          .modelsByProvider[providerId]
+          ?.items;
+      for (final item in discovered ?? const <ModelItem>[]) {
+        if (item.modelId == original?.modelId) {
+          discoveredModel = item;
+          break;
+        }
+      }
+    }
     final result =
         await showDialog<
           ({
@@ -544,6 +574,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                 : displayNames[original.modelId] ?? '',
             contextWindow: original?.contextWindow ?? 128000,
             maxTokens: original?.maxTokens ?? 16384,
+            providerContextWindow: discoveredModel?.contextWindow,
           ),
         );
     if (result == null || !mounted) return;
@@ -662,6 +693,27 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
         setState(() => formMessage = '该提供商不支持获取官方模型列表，请使用“添加模型”手动录入。');
         return;
       }
+      final itemsById = {
+        for (final item in response.items) item.modelId: item,
+      };
+      setState(() {
+        for (var index = 0; index < modelProfiles.length; index++) {
+          final model = modelProfiles[index];
+          final item = itemsById[model.modelId];
+          final reportedContext = item?.contextWindow;
+          if (item == null || reportedContext == null) continue;
+          final reportedMax = item.maxTokens;
+          final maxTokens = reportedMax != null
+              ? reportedMax >= 1 && reportedMax < reportedContext
+                    ? reportedMax
+                    : _derivedMaxTokens(reportedContext)
+              : _clampMaxTokensBelowContext(model.maxTokens, reportedContext);
+          modelProfiles[index] = model.copyWith(
+            contextWindow: reportedContext,
+            maxTokens: maxTokens,
+          );
+        }
+      });
       final selected = await showDialog<List<String>>(
         context: context,
         builder: (dialogContext) =>
@@ -669,8 +721,14 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
       );
       if (selected == null || !mounted) return;
       setState(() {
+        var added = 0;
+        final manualContextModels = <String>[];
         for (final id in selected) {
-          if (!modelProfiles.any((model) => model.modelId == id)) {
+          if (modelProfiles.any((model) => model.modelId == id)) continue;
+          final item = itemsById[id];
+          if (item == null) continue;
+          final reportedContext = item.contextWindow;
+          if (reportedContext == null) {
             modelProfiles.add(
               ModelProfile(
                 modelId: id,
@@ -678,11 +736,31 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                 maxTokens: 16384,
               ),
             );
+            manualContextModels.add(id);
+          } else {
+            final reportedMax = item.maxTokens;
+            modelProfiles.add(
+              ModelProfile(
+                modelId: id,
+                contextWindow: reportedContext,
+                maxTokens:
+                    reportedMax != null &&
+                        reportedMax >= 1 &&
+                        reportedMax < reportedContext
+                    ? reportedMax
+                    : _derivedMaxTokens(reportedContext),
+              ),
+            );
           }
+          added++;
         }
-        formMessage = unavailable
-            ? '官方模型列表可能不完整；所选模型已添加，请保存。'
-            : '已添加 ${selected.length} 个模型，请点击“保存”提交。';
+        formMessage = [
+          unavailable
+              ? '官方模型列表可能不完整；所选模型已添加，请保存。'
+              : '已添加 $added 个模型，请点击“保存”提交。',
+          if (manualContextModels.isNotEmpty)
+            '提供商未返回以下模型的上下文长度，已使用可手动调整的默认值：${manualContextModels.join('、')}。请通过模型“编辑”按钮按需调整。',
+        ].join('\n');
       });
     } catch (error) {
       if (mounted) setState(() => formMessage = '获取官方模型列表失败：$error');
@@ -815,6 +893,9 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                 dense: true,
                 title: Text(
                   displayNames[entry.value.modelId] ?? entry.value.modelId,
+                ),
+                subtitle: Text(
+                  '上下文 ${_formatTokenCount(entry.value.contextWindow)} · 最大输出 ${_formatTokenCount(entry.value.maxTokens)}',
                 ),
                 trailing: Wrap(
                   children: [
@@ -1022,11 +1103,13 @@ final class _ModelEditDialog extends StatefulWidget {
     required this.displayName,
     required this.contextWindow,
     required this.maxTokens,
+    this.providerContextWindow,
   });
   final String modelId;
   final String displayName;
   final int contextWindow;
   final int maxTokens;
+  final int? providerContextWindow;
   @override
   State<_ModelEditDialog> createState() => _ModelEditDialogState();
 }
@@ -1063,6 +1146,12 @@ final class _ModelEditDialogState extends State<_ModelEditDialog> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Text(
+            widget.providerContextWindow == null
+                ? '提供商未返回上下文长度，请按需自行调整'
+                : '提供商返回上下文：${_formatTokenCount(widget.providerContextWindow!)} tokens（已自动同步，仍可按需调整）',
+          ),
+          const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1197,6 +1286,11 @@ final class _OfficialModelsDialogState extends State<_OfficialModelsDialog> {
                         }
                       }),
                       title: Text(item.modelId),
+                      subtitle: Text(
+                        item.contextWindow == null
+                            ? '提供商未返回上下文长度（可手动调整）'
+                            : '上下文 ${_formatTokenCount(item.contextWindow!)} tokens（自动设置）',
+                      ),
                     ),
                 ],
               ),
