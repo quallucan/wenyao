@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
 import 'package:ai_translator/features/documents/presentation/document_translation_page.dart';
@@ -167,7 +169,7 @@ void main() {
       ),
     );
     final grant = const DesktopIntegration().trackPicker(
-      r'C:\Papers\paper.pdf',
+      Platform.isWindows ? r'C:\Papers\paper.pdf' : '/tmp/papers/paper.pdf',
     );
     await tester.pumpWidget(
       testPage(

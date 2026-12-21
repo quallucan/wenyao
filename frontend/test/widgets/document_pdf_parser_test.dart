@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
@@ -89,7 +90,7 @@ void main() {
         modelId: 'Qwen/Qwen2.5-VL-72B-Instruct',
       );
       final grant = const DesktopIntegration().trackPicker(
-        r'C:\Papers\paper.pdf',
+        Platform.isWindows ? r'C:\Papers\paper.pdf' : '/tmp/papers/paper.pdf',
       );
       await tester.pumpWidget(
         testPage(
