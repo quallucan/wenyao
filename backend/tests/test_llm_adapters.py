@@ -411,6 +411,44 @@ async def test_complete_and_discover(kind, data):
         assert (await obj.list_models()).models == ["m"]
 
 
+@pytest.mark.parametrize(
+    "kind, metadata, limits",
+    [
+        ("gemini", {"inputTokenLimit": 1048576, "outputTokenLimit": 8192}, (1048576, 8192)),
+        ("openai_compatible", {"max_context_length": 32000}, (32000, None)),
+        (
+            "openai_compatible",
+            {"context_length": 128000, "top_provider": {"max_completion_tokens": 16384}},
+            (128000, 16384),
+        ),
+        ("openai_compatible", {"max_model_len": 8192}, (8192, None)),
+        ("openai_compatible", {"limits": {"context": 4096, "output": 4096}}, (4096, None)),
+        (
+            "openai_compatible",
+            {"context_window": "8192", "max_tokens": True, "meta": {"n_ctx_train": 16384}},
+            (16384, None),
+        ),
+        (
+            "openai_compatible",
+            {"context_length": 1023, "max_tokens": 1000001, "top_provider": []},
+            (None, None),
+        ),
+        ("openai_compatible", {}, (None, None)),
+        ("openai_compatible", {"owned_by": "deepseek"}, (None, None)),
+    ],
+)
+async def test_discovery_limits(kind, metadata, limits):
+    data = (
+        {"models": [{"name": "models/m", **metadata}]}
+        if kind == "gemini"
+        else {"data": [{"id": "m", **metadata}]}
+    )
+    async with adapter(lambda _: httpx.Response(200, json=data), kind) as (obj, _):
+        result = await obj.list_models()
+    assert result.models == ["m"]
+    assert result.limits.get("m", (None, None)) == limits
+
+
 async def test_unsafe_destinations():
     async with adapter(
         lambda req: pytest.fail("unsafe dispatch"), base="https://mixed.example"

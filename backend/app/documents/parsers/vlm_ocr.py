@@ -27,6 +27,7 @@ PROMPTS = {
         "Markdown 表格、以及行内 $...$ 与块级 $$...$$ LaTeX 数学公式。忽略顶部和底部的重复页眉、页脚、"
         "刊名/卷号/日期/页码行、装饰分隔线和期刊栏目横幅（即使在首页，如 Article、Letter、Review、"
         "Research Article、Report、Brief Communication），保留真正的论文标题。"
+        "仅首页论文主标题可使用 #（H1）；正文页章节标题从 ##（H2）开始，子章节用 ###（H3）。"
         "严禁翻译、解释或包裹外层代码块。必须按以下格式输出四个原样分隔符，空段也保留：\n"
         "<!-- BODY_START -->\n"
         "仅本页连贯正文、章节标题、列表、表格数据和公式。保留正文中的图表引用，"
@@ -43,7 +44,8 @@ PROMPTS = {
         "and footers, journal name/volume/date/page lines, decorative rules and section banners "
         "or rubrics (Article, Letter, Review, Research Article, Report, Brief Communication), "
         "even on page one. Keep the paper title. Do not translate, comment or wrap in code fences. "
-        "Always emit all four exact "
+        "Reserve # (H1) exclusively for the main paper title on page 1. Body pages use "
+        "## (H2) for sections and ### (H3) for subsections. Always emit all four exact "
         "markers in this order, even for empty sections:\n"
         "<!-- BODY_START -->\n"
         "Only continuous prose, headings, lists, tables and equations. Keep prose references but "
@@ -102,6 +104,13 @@ async def transcribe(reader, count, mode, lease, gateway, limits):
         nonlocal total
         async with slots:
             image = {"mime": "image/png", "b64": b64encode(png).decode("ascii")}
+            prompt = PROMPTS[mode]
+            if index > 0:
+                prompt += (
+                    f"\n这是第 {index + 1} 页（非首页），标题只能使用 ##（H2）或更深层级，禁止 #（H1）。"
+                    if mode == "vlm"
+                    else f"\nPage {index + 1}, not page 1: use ## (H2) or deeper, never # (H1)."
+                )
             request = ChatRequest(
                 route=lease.route,
                 profile=profile,
@@ -109,7 +118,7 @@ async def transcribe(reader, count, mode, lease, gateway, limits):
                 stream=False,
                 request_id=str(uuid4()),
                 system="",
-                messages=[Message(role="user", content=PROMPTS[mode], images=[image])],
+                messages=[Message(role="user", content=prompt, images=[image])],
             )
             result = await gateway.execute(lease, lambda adapter: adapter.complete_chat(request))
             pages[index] = clean(result.text)
@@ -273,8 +282,7 @@ class PageBuilder(Builder):
             if not body:
                 continue
             if (
-                page == 1
-                and len(body) >= 2
+                len(body) >= 2
                 and body[0]["kind"] == body[1]["kind"] == "heading"
                 and is_rubric(inline_text(body[0]["content"]))
             ):
@@ -291,12 +299,20 @@ class PageBuilder(Builder):
             if len(ids) >= 2:
                 drop.update(ids)
         if drop:
-            # A running H1 can reset the whole section stack. Rebuild paths
-            # but keep original IDs until merge_pages consumes soft wraps.
             self.blocks = [b for b in self.blocks if b["id"] not in drop]
-            self.stack.clear()
-            for block in self.blocks:
-                block["section_path"] = self.section_path(block["kind"], block)
+
+    def normalize_headings(self):
+        # Only surviving H1s count. Keep IDs until merge_pages consumes soft wraps.
+        shift = {
+            b["page"]
+            for b in self.blocks
+            if b["page"] > 1 and b["kind"] == "heading" and b["level"] == 1
+        }
+        self.stack.clear()
+        for block in self.blocks:
+            if block["page"] in shift and block["kind"] == "heading":
+                block["level"] = min(6, block["level"] + 1)
+            block["section_path"] = self.section_path(block["kind"], block)
 
 
 def parse_pages(data):
@@ -308,6 +324,7 @@ def parse_pages(data):
     for number, text in enumerate(pages, 1):
         b.page_markdown(number, text)
     b.strip_margins()
+    b.normalize_headings()
     b.blocks = merge_pages(b.blocks, b.soft_wraps)
     return b.finish(data, "pdf")
 

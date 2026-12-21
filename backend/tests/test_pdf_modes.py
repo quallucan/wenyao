@@ -49,10 +49,16 @@ async def test_scanned_pdf_vision_order_and_bounds(api, app, samples, mode):
         nonlocal running, peak
         body = json.loads(request.content)
         text, image = body["messages"][-1]["content"]
-        assert text["text"] == PROMPTS[mode] and body["stream"] is False
+        assert text["text"].startswith(PROMPTS[mode]) and body["stream"] is False
         png = b64decode(image["image_url"]["url"].split(",")[1])
         width, height = unpack(">II", png[16:24])
         assert png.startswith(b"\x89PNG") and height == 2048
+        number = round((width * 1000 / 2048 - 300) / 10) + 1
+        suffix = text["text"].removeprefix(PROMPTS[mode])
+        if number == 1:
+            assert not suffix
+        else:
+            assert str(number) in suffix and "H2" in suffix and "H1" in suffix
         widths.append(width)
         running += 1
         peak = max(peak, running)
@@ -74,7 +80,9 @@ async def test_scanned_pdf_vision_order_and_bounds(api, app, samples, mode):
     row = response.json()
     assert row["file_format"] == "pdf" and row["status"] == "ready"
     assert 1 < peak <= 3 and len(widths) == 4
-    assert [s["title"] for s in row["sections"]] == [f"Page {w}" for w in sorted(widths)]
+    (root,) = row["sections"]
+    assert [s["title"] for s in [root, *root["children"]]] == [f"Page {w}" for w in sorted(widths)]
+    assert root["level"] == 1 and all(s["level"] == 2 for s in root["children"])
     _, _, ir = await app.state.container.jobs.load(row["doc_id"])
     assert ir.version == 1 and ir.page_count == 4 and ir.file_hash == sha256(source).hexdigest()
     assert ir.stats().math_inline == 4 and ir.stats().code == 0

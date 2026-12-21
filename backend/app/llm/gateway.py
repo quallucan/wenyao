@@ -46,17 +46,17 @@ class Gateway:
             found = await self.execute(snapshot, lambda adapter: adapter.list_models())
             configured = {m.model_id for m in snapshot.provider.models}
             remote = set(found.models)
-            items = [
-                ModelItem(
-                    model_id=name,
-                    origin="both"
-                    if name in configured and name in remote
-                    else "configured"
-                    if name in configured
-                    else "remote",
+            items = []
+            for name in sorted(configured | remote):
+                window, output = found.limits.get(name, (None, None))
+                origin = "remote" if name in remote else "configured"
+                if name in configured and name in remote:
+                    origin = "both"
+                items.append(
+                    ModelItem(
+                        model_id=name, origin=origin, context_window=window, max_tokens=output
+                    )
                 )
-                for name in sorted(configured | remote)
-            ]
             warnings = (
                 []
                 if found.supported

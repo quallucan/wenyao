@@ -9,14 +9,14 @@ import pymupdf
 import pytest
 from conftest import BASE, headers
 from fastapi.testclient import TestClient
-from test_translate_api import setup
+from test_translate_api import P, setup
 
 from app.core.config import Config
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.documents.chunking import estimate
 from app.documents.ir import markdown
-from app.llm.adapters.base import EMPTY_USAGE, ChatResult
+from app.llm.adapters.base import EMPTY_USAGE, ChatResult, finish
 from app.main import create_app
 from app.platform.secrets import MemorySecretStore
 
@@ -34,12 +34,21 @@ class Model:
         self.broken = False
         self.word = "译文"
         self.probes = 0
+        self.thinking_limit = None
+        self.truncated = []
 
     async def complete_chat(self, req):
         self.prompts.append(req)
         if "只判断文档" in req.system:
             self.probes += 1
             return ChatResult('{"source":"en","target":"zh","uncertainty":null}', EMPTY_USAGE)
+        if (
+            req.thinking_enabled
+            and self.thinking_limit is not None
+            and estimate(req.messages[0].content) > self.thinking_limit
+        ):
+            self.truncated.append(req)
+            finish("length", {"stop"}, {"length"}, set())
         self.entered.set()
         await self.gate.wait()
         if self.fail:
@@ -258,6 +267,123 @@ async def test_runtime_split_keeps_one_checkpoint(api, model, failure):
     )
 
 
+@pytest.mark.parametrize("model", [(8192, 4096)], indirect=True)
+async def test_thinking_caption_overflow_keeps_figure(api, model):
+    from test_pdf_modes import scanned
+
+    caption = " ".join(
+        f"Body {i} measures spin distribution in the complete sample." for i in range(36)
+    )
+    caption += " With $a_i + b_j$ conserved."
+    complete = model.complete_chat
+
+    async def vision(req):
+        if req.messages[0].images:
+            return ChatResult(
+                "<!-- BODY_START -->\n# Title\n<!-- BODY_END -->\n"
+                f"<!-- CAPTIONS_START -->\nFig. 1. {caption}\n<!-- CAPTIONS_END -->",
+                EMPTY_USAGE,
+            )
+        return await complete(req)
+
+    model.complete_chat = vision
+    model.thinking_limit = 300
+    response = await api.post(
+        D, headers=headers(), files={"file": ("paper.pdf", scanned())}, data={"pdf_parser": "vlm"}
+    )
+    assert response.status_code == 201, response.text
+    path = D + "/" + response.json()["doc_id"]
+    await start(api, path, thinking_enabled=True)
+    assert (await events(api, path))[-1][0] == "done"
+    row = await detail(api, path)
+    assert len(row["chunks"]) == 2 and row["status"] == "completed"
+    (figure,) = row["pages"][0]["figures"]
+    translated = caption.replace("Body", model.word)
+    assert figure["translated_markdown"] == f"*Fig. 1. {translated}*"
+    assert row["snapshot"].count(f"### Fig. 1\n\n{translated}") == 1
+    assert len(model.truncated) >= 3
+    assert all(req.chunk_id == row["chunks"][1]["chunk_id"] for req in model.truncated)
+    assert all("$a_i" not in req.messages[0].content for req in model.prompts)
+
+
+@pytest.mark.parametrize("model", [(8192, 4096)], indirect=True)
+async def test_standard_mode_fallback_is_local_and_can_split_again(api, model):
+    body = " ".join(f"Body {i}." for i in range(16))
+    table = "| A | B |\n| --- | --- |\n| Body | $a_i$ |"
+    path = await upload(api, f"{body}\n\n{table}\n\nLast.")
+    complete = model.complete_chat
+    calls = []
+
+    async def limited(req):
+        if req.chunk_id:
+            raw = req.messages[0].content
+            calls.append((raw, req.thinking_enabled))
+            if raw != "Last." and (req.thinking_enabled or raw.count("Body") > 1):
+                finish("length", {"stop"}, {"length"}, set())
+        return await complete(req)
+
+    model.complete_chat = limited
+    await start(api, path, thinking_enabled=True, concurrency=1)
+    stream = await events(api, path)
+    assert stream[-1][0] == "done"
+    row = await detail(api, path)
+    assert body.replace("Body", model.word) in row["snapshot"]
+    assert table.replace("Body", model.word) in row["snapshot"]
+    assert calls[-1] == ("Last.", True)
+    assert [raw.count("Body") for raw, thinking in calls if not thinking][:3] == [4, 2, 1]
+    fallback = [w for w in row["warnings"] if "因深度思考输出超限" in w["message"]]
+    assert [w["chunk_index"] for w in fallback] == [0, 1]
+
+
+@pytest.mark.parametrize("model", [(8192, 4096)], indirect=True)
+async def test_trim_learned_memory_before_dispatch(api, model, app):
+    names = [f"Term{i:03d}" for i in range(130)]
+    source = ", ".join(names)
+    path = await upload(api, f"- {source}. Previous context.\n\n{source}.")
+    complete = model.complete_chat
+
+    async def teach(req):
+        result = await complete(req)
+        if req.chunk_id and req.messages[0].content.startswith("- "):
+            return ChatResult(
+                "- " + ", ".join(f"物理学术语（{name}）" for name in names) + ". Previous context.",
+                EMPTY_USAGE,
+            )
+        return result
+
+    model.complete_chat = teach
+    await start(api, path, full_context=False)
+    assert (await events(api, path))[-1][0] == "done"
+    row = await detail(api, path)
+    doc, _, _ = await app.state.container.jobs.load(row["doc_id"])
+    assert len(doc["memory"]) == len(names)
+    assert row["completed_chunks"] == 2 and len(model.prompts) == 3
+    last = model.prompts[-1]
+    assert "物理学术语" not in last.system and "Previous context." not in last.system
+    assert estimate(last.system + last.messages[0].content) <= 8192 * 9 // 10 - 4096
+
+
+@pytest.mark.parametrize("model", [(8192, 4096)], indirect=True)
+async def test_resume_refreshes_profile_without_changing_route(api, model, samples, app):
+    path = await upload(api, "Body")
+    model.fail = True
+    await start(api, path)
+    assert (await events(api, path))[-1][0] == "error"
+    before = model.prompts[-1]
+    provider = samples[20]["body"]
+    provider["models"][0].update(context_window=128000, max_tokens=16384)
+    update = await api.put(P + "/" + before.route.provider_id, headers=headers(), json=provider)
+    assert update.status_code == 200, update.text
+    model.fail = False
+    assert (await api.post(path + "/resume", headers=headers())).status_code == 202
+    assert (await events(api, path))[-1][0] == "done"
+    after = model.prompts[-1]
+    assert after.route == before.route and after.chunk_id == before.chunk_id
+    assert (after.profile.context_window, after.profile.max_tokens) == (128000, 16384)
+    doc, _, _ = await app.state.container.jobs.load(path.split("/")[-1])
+    assert doc["config"]["profile"] == after.profile.model_dump()
+
+
 async def test_reinforcement_preserves_original(api, model):
     path = await upload(api, "Body $x_i$.\n\n```python\nx=1\n```")
     model.broken = True
@@ -342,8 +468,12 @@ def test_remote_local_forbidden(paths):
         assert r.status_code == 403
 
 
-@pytest.mark.parametrize("model", [(128000, 16384), (8192, 4096)], indirect=True)
-async def test_science_pdf_context(api, model, app):
+@pytest.mark.parametrize(
+    "model,thinking",
+    [((128000, 16384), False), ((8192, 4096), False), ((8192, 4096), True)],
+    indirect=["model"],
+)
+async def test_science_pdf_context(api, model, app, thinking):
     # Opt-in read-only fixture; do not redistribute a user's paper in the test suite.
     if not os.environ.get("SCIENCE_PDF"):
         pytest.skip("Set SCIENCE_PDF to the local science.aed4177.pdf fixture")
@@ -351,9 +481,12 @@ async def test_science_pdf_context(api, model, app):
     response = await api.post(D, headers=headers(), files={"file": (pdf.name, pdf.read_bytes())})
     assert response.status_code == 201
     path = D + "/" + response.json()["doc_id"]
-    await start(api, path, full_context=True)
+    model.thinking_limit = 300
+    await start(api, path, full_context=True, thinking_enabled=thinking)
     stream = await events(api, path)
     assert stream[-1][0] == "done", stream[-1][1].get("code")
+    if thinking:
+        assert any("Fig. " in req.messages[0].content for req in model.truncated)
     row = await detail(api, path)
     assert row["status"] == "completed"
     profile = model.prompts[0].profile
@@ -427,7 +560,7 @@ async def test_page_sync_and_authenticated_png(api, app, model):
     bridge = "译文 crosses the page boundary."
     assert first["translated_markdown"] == "译文 first sentence.\n\n" + bridge
     assert second["translated_markdown"] == (
-        bridge + "\n\n译文 next paragraph.\n\n# References\n\nSmith et al."
+        bridge + "\n\n译文 next paragraph.\n\n## References\n\nSmith et al."
     )
     assert len(second["figures"]) == len(first["figures"]) == 1
     other = second["figures"][0]
@@ -446,7 +579,7 @@ async def test_page_sync_and_authenticated_png(api, app, model):
         == stream[-1][1]["final_text"]
         == (
             "【英语】\n\n译文 first sentence.\n\n" + bridge + "\n\n译文 next paragraph.\n\n"
-            "# References\n\nSmith et al.\n\n---\n\n## 图表说明\n\n"
+            "## References\n\nSmith et al.\n\n---\n\n## 图表说明\n\n"
             "### Fig. 1\n\nSeparate caption.\n\n### Fig. 2\n\nAnother caption.\n"
         )
     )

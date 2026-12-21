@@ -127,6 +127,8 @@ class Diagnostic(DTO):
 class ModelItem(DTO):
     model_id: Name
     origin: Literal["remote", "configured", "both"]
+    context_window: int | None = Field(default=None, ge=1024, le=10000000)
+    max_tokens: int | None = Field(default=None, ge=1, le=1000000)
 
 
 class Models(DTO):
