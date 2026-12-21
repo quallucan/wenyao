@@ -485,6 +485,10 @@ def parse(source, limits):
         previous = None
         prose, captions = separate_captions(lines, body)
         ordered = list(merge_headings(reading_order(prose, width), levels))
+        if page > 1 and any(a.level == 1 for a in ordered):
+            for a in ordered:
+                if a.level:
+                    a.level = min(6, a.level + 1)
         if (
             page == 1
             and len(ordered) >= 2

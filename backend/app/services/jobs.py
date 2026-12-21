@@ -7,6 +7,7 @@ import shutil
 import time
 from collections import Counter, defaultdict
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import replace
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -16,6 +17,7 @@ from app.api.schemas.documents import (
     Chunk,
     DocumentPageView,
     FigureCaptionView,
+    Resume,
     Retry,
     Start,
     Summary,
@@ -62,7 +64,7 @@ def page_views(ir, chunks):
     body = defaultdict(list)
     captions = {}
     render = MarkdownAssembler(ir, None)
-    for row in chunks:
+    for row in render.join_captions(chunks):
         refs = row["block_refs_json"]
         first = ir.blocks[refs[0]["block_id"] - 1]
         if len(refs) == 1 and first.kind == "caption":
@@ -287,20 +289,35 @@ class Jobs:
             source="en" if cfg["source"] == "auto" else cfg["source"],
             target="zh" if cfg["target"] == "auto" else cfg["target"],
             section_path=[""],
-            extra=cfg["custom_prompt"],
             strictness=cfg["strictness"],
         )
+        custom = cfg["custom_prompt"] if cfg["mode"] == "custom" else ""
         hits = matched_terms("\n".join(map(markdown, ir.blocks)), terms) if terms else []
         budget = Budget(
             settings.chunk_tokens,
             profile.context_window,
             profile.max_tokens,
-            estimate(prompt.system) + 48,  # Fixed text of the optional marker retry.
+            estimate(prompt.system) + estimate(custom) + 48,  # Optional marker retry.
             estimate(json.dumps(hits, ensure_ascii=False)),
             min(512, profile.context_window // 20),
             full_context=start.full_context,
+            thinking_enabled=start.thinking_enabled,
         )
-        return cfg, await asyncio.to_thread(chunk, ir, budget)
+        try:
+            rows = await asyncio.to_thread(chunk, ir, budget)
+        except AppError as exc:
+            if exc.code != E.E_LLM_CONTEXT_OVERFLOW:
+                raise
+            # Optional document-wide reservations may not even apply to this slice.
+            # Retry planning with core overhead; the runner budgets each actual prompt.
+            core = replace(
+                budget,
+                prompt_overhead=estimate(prompt.system),
+                glossary_tokens=0,
+                context_tokens=0,
+            )
+            rows = await asyncio.to_thread(chunk, ir, core)
+        return cfg, rows
 
     async def start(self, uid, rid, body, chunk_id=None):
         async with self.locks[uid], AsyncExitStack() as stack:
@@ -360,10 +377,11 @@ class Jobs:
                     and cfg["prompt_version"] == PromptAssembler.version
                     and sum(c["status"] in FINISHED for c in chunks) == d["completed_chunks"]
                 )
-                if body.model_override and not isinstance(body, Start):
-                    if not retry:
-                        cfg.update(route=lease.route.model_dump(), profile=profile.model_dump())
-                else:
+                if isinstance(body, Resume):
+                    cfg["profile"] = profile.model_dump()
+                    if body.model_override:
+                        cfg["route"] = lease.route.model_dump()
+                elif not retry or not body.model_override:
                     profile = Profile.model_validate(cfg["profile"])
             if retry:
                 retry["backup_json"] = {

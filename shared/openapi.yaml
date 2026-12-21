@@ -8468,6 +8468,20 @@ components:
           - configured
           - both
           title: Origin
+        context_window:
+          anyOf:
+          - type: integer
+            maximum: 10000000.0
+            minimum: 1024.0
+          - type: 'null'
+          title: Context Window
+        max_tokens:
+          anyOf:
+          - type: integer
+            maximum: 1000000.0
+            minimum: 1.0
+          - type: 'null'
+          title: Max Tokens
       additionalProperties: false
       type: object
       required:

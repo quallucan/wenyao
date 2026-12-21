@@ -61,6 +61,48 @@ class ChatResult:
 class ModelDiscoveryResult(DTO):
     models: list[Name]
     supported: bool = True
+    limits: dict[str, tuple[int | None, int | None]] = Field(default_factory=dict)
+
+
+CONTEXT_KEYS = (
+    "context_window",
+    "context_length",
+    "max_context_length",
+    "inputTokenLimit",
+    "input_token_limit",
+    "max_input_tokens",
+    "max_model_len",
+    "n_ctx",
+    "top_provider.context_length",
+    "limits.context",
+    "meta.n_ctx_train",
+)
+OUTPUT_KEYS = (
+    "max_output_tokens",
+    "max_completion_tokens",
+    "outputTokenLimit",
+    "output_token_limit",
+    "max_tokens",
+    "top_provider.max_completion_tokens",
+    "limits.output",
+)
+
+
+def model_limits(item):
+    def first(keys, low, high):
+        for key in keys:
+            value = item
+            for part in key.split("."):
+                value = value.get(part) if isinstance(value, dict) else None
+            if type(value) is int and low <= value <= high:
+                return value
+        return None
+
+    window = first(CONTEXT_KEYS, 1024, 10_000_000)
+    output = first(OUTPUT_KEYS, 1, 1_000_000)
+    if window and output and output >= window:
+        output = None
+    return window, output
 
 
 def protocol():
@@ -326,6 +368,7 @@ class BaseLLMAdapter:
 
     async def list_models(self) -> ModelDiscoveryResult:
         names = set()
+        limits = {}
         params = {}
         seen = set()
         try:
@@ -349,11 +392,16 @@ class BaseLLMAdapter:
                         raise self.failure(response.status_code, data, response.headers)
                     if not isinstance(data[self.model_key], list):
                         raise protocol()
-                    page = [text_value(item[self.id_key]) for item in data[self.model_key]]
-                    names.update(
-                        name.removeprefix("models/") if self.id_key == "name" else name
-                        for name in page
-                    )
+                    page = []
+                    for item in data[self.model_key]:
+                        name = text_value(item[self.id_key])
+                        page.append(name)  # Pagination uses the original provider ID.
+                        if self.id_key == "name":
+                            name = name.removeprefix("models/")
+                        names.add(name)
+                        pair = model_limits(item)
+                        if pair != (None, None):
+                            limits[name] = pair
                     cursor = self.next_cursor(data, page)
                     if cursor is None:
                         break
@@ -361,7 +409,7 @@ class BaseLLMAdapter:
                         raise protocol()
                     seen.add(cursor)
                     params = {self.cursor_key: cursor}
-            return ModelDiscoveryResult(models=sorted(names))
+            return ModelDiscoveryResult(models=sorted(names), limits=limits)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             raise protocol() from None
 

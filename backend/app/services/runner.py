@@ -11,7 +11,15 @@ from app.api.schemas.common import Done, Error, Usage
 from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.core.types import DTO, Name
-from app.documents.chunking import bisect_refs, chains, context, estimate, memory, visible_text
+from app.documents.chunking import (
+    bisect_refs,
+    chains,
+    context,
+    estimate,
+    join_continuation,
+    memory,
+    visible_text,
+)
 from app.documents.protection import protect
 from app.export.markdown import TAG, MarkdownAssembler
 from app.llm.adapters.base import EMPTY_USAGE, ChatRequest
@@ -27,6 +35,10 @@ def combined_usage(items):
         values = [getattr(item, field) for item in items]
         usage[field] = sum(values) if values and None not in values else None
     return Usage(**usage)
+
+
+class InputOverflow(AppError):
+    """No upstream request was made; changing reasoning mode cannot help."""
 
 
 class Probe(DTO):
@@ -145,14 +157,15 @@ class Execution:
             self.doc["warnings"].append(warning)
         await self.run.publish("warning", warning)
 
-    async def request(self, prompt, c=None):
+    @property
+    def budget_in(self):
+        return self.profile.context_window * 9 // 10 - self.profile.max_tokens
+
+    async def request(self, prompt, c=None, *, thinking: bool | None = None):
         if self.stop_reason:
             raise asyncio.CancelledError
-        if (
-            estimate(prompt.system + prompt.user.content)
-            > self.profile.context_window * 9 // 10 - self.profile.max_tokens
-        ):
-            raise AppError(E.E_LLM_CONTEXT_OVERFLOW)
+        if estimate(prompt.system + prompt.user.content) > self.budget_in:
+            raise InputOverflow(E.E_LLM_CONTEXT_OVERFLOW)
         req = ChatRequest(
             route=self.lease.route,
             profile=self.profile,
@@ -162,7 +175,7 @@ class Execution:
             task_type="document",
             chunk_id=c["chunk_id"] if c else None,
             stream=False,
-            thinking_enabled=self.thinking_enabled,
+            thinking_enabled=self.thinking_enabled if thinking is None else thinking,
         )
 
         async def notify(warning):
@@ -284,49 +297,118 @@ class Execution:
             raise AppError(E.E_DOC_PARSE_FAILED)
         return await self.translate_slice(c, previous, refs, p, compact, 0)
 
-    async def translate_slice(self, c, previous, refs, p, compact, depth):
+    async def translate_slice(
+        self, c, previous, refs, p, compact, depth, *, thinking: bool | None = None
+    ):
         if p.pure:
             return p.source, "completed", EMPTY_USAGE, []
+        if thinking is None:
+            thinking = self.thinking_enabled
         b = self.ir.blocks[refs[0]["block_id"] - 1]
         try:
-            result = await self.attempt_slice(c, previous, p, b)
+            result = await self.attempt_slice(c, previous, p, b, thinking=thinking)
+        except AppError as exc:
+            if exc.code != E.E_LLM_CONTEXT_OVERFLOW:
+                raise
+            halves = bisect_refs(self.ir, refs) if depth < 4 else None
+            if thinking and not isinstance(exc, InputOverflow) and (not halves or depth >= 2):
+                # Only this slice changes mode. Standard mode can still split further.
+                result = await self.translate_slice(
+                    c, previous, refs, p, compact, depth, thinking=False
+                )
+                if result[1] == "completed":
+                    result[3].append(
+                        {
+                            "code": "FORMAT_DEVIATION",
+                            "message": self.location(c, b)
+                            + "因深度思考输出超限，已自动以标准模式完成翻译。",
+                            "chunk_index": c["chunk_index"],
+                        }
+                    )
+                return result
+            if not halves:
+                raise
+        else:
             if result[1] == "completed":
                 return result
-            halves = bisect_refs(self.ir, refs) if depth < 2 else None
+            # Marker failures should not isolate a marker from its own clause.
+            halves = bisect_refs(self.ir, refs, allow_clauses=False) if depth < 4 else None
             if not halves:
                 if self.retry:
                     raise AppError(E.E_LLM_PROTOCOL_ERROR)
                 return result
-        except AppError as exc:
-            if exc.code != E.E_LLM_CONTEXT_OVERFLOW or depth >= 2:
-                raise
-            halves = bisect_refs(self.ir, refs)
-            if not halves:
-                raise
         # Only the parent is persisted/published, after both halves succeed.
         left, right = [
             await self.translate_slice(
-                c, previous, half, protect(self.ir, half, compact=compact), compact, depth + 1
+                c,
+                previous,
+                half,
+                protect(self.ir, half, compact=compact),
+                compact,
+                depth + 1,
+                thinking=thinking,
             )
             for half in halves
         ]
+        if len(refs) > 1:
+            text = left[0] + "\n\n" + right[0]
+        elif b.kind == "list":
+            text = left[0] + "\n" + right[0]
+        else:
+            offset = refs[0]["start"]
+            gap = p.source[halves[0][0]["end"] - offset : halves[1][0]["start"] - offset]
+            text = join_continuation(left[0], right[0], newline="\n" in gap)
         return (
-            left[0] + "\n\n" + right[0],
+            text,
             "preserved" if "preserved" in (left[1], right[1]) else "completed",
             combined_usage([left[2], right[2]]),
             left[3] + [w for w in right[3] if w not in left[3]],
         )
 
-    async def attempt_slice(self, c, previous, p, b):
-        cfg = self.cfg
-        i = c["chunk_index"]
-        location = f"第 {i + 1} 块"
+    def location(self, c, b):
+        location = f"第 {c['chunk_index'] + 1} 块"
         if b.kind == "caption":
             location = f"图注 {self.assembler.labels[b.id]}，" + location
         if b.page:
             location = f"第 {b.page} 页，" + location
         if b.section_path:
             location += "（" + " > ".join(b.section_path) + "）"
+        return location
+
+    def slice_prompt(self, p, b, previous_sentences, preference):
+        cfg = self.cfg
+        # Match against the same masked text as the assembler, never the hidden spans.
+        optional = {
+            "memory": [t for t in self.doc["memory"] if t["source"] in p.masked],
+            "previous_sentences": previous_sentences,
+            "terms": [t for t in cfg["terms"] if t["source"] in p.masked],
+            "extra": cfg["custom_prompt"],
+            "retry_prompt": preference,
+        }
+        # Keep the protected IDs in L6 even if the redundant retry list cannot fit.
+        for drop in (None, "previous_sentences", "memory", "terms", "extra", "retry_prompt"):
+            if drop:
+                if not optional[drop]:
+                    continue
+                del optional[drop]
+            prompt = self.prompt.assemble(
+                "document",
+                p.masked,
+                mode=cfg["mode"],
+                strictness=cfg["strictness"],
+                source=cfg["source"],
+                target=cfg["target"],
+                section_path=b.section_path,
+                protected_ids=p.ids,
+                **optional,
+            )
+            if estimate(prompt.system + prompt.user.content) <= self.budget_in:
+                break
+        return prompt
+
+    async def attempt_slice(self, c, previous, p, b, *, thinking: bool | None = None):
+        i = c["chunk_index"]
+        location = self.location(c, b)
         previous_sentences = context(previous)
         while previous_sentences and estimate(" ".join(previous_sentences)) > min(
             512, self.profile.context_window // 20
@@ -338,22 +420,8 @@ class Execution:
                 preference += (
                     " 按以下清单逐个完整复制原标记，保持数量、次序和单元格不变：" + ", ".join(p.ids)
                 )
-            prompt = self.prompt.assemble(
-                "document",
-                p.masked,
-                mode=cfg["mode"],
-                strictness=cfg["strictness"],
-                source=cfg["source"],
-                target=cfg["target"],
-                terms=cfg["terms"],
-                memory=self.doc["memory"],
-                extra=cfg["custom_prompt"],
-                retry_prompt=preference,
-                section_path=b.section_path,
-                previous_sentences=previous_sentences,
-                protected_ids=p.ids,
-            )
-            result = await self.request(prompt, c)
+            prompt = self.slice_prompt(p, b, previous_sentences, preference)
+            result = await self.request(prompt, c, thinking=thinking)
             guard = StreamingFormatSanitizer()
             text = guard.feed(result.text) + guard.finish()
             text = TAG.sub("", text.replace("\r\n", "\n").rstrip("\n"))

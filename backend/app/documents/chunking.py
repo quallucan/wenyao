@@ -31,6 +31,7 @@ class Budget:
     context_tokens: int = 0
     estimator: str = "wide-1-other-3"
     full_context: bool = False
+    thinking_enabled: bool = False
 
     @property
     def hard(self):
@@ -44,21 +45,28 @@ class Budget:
 
     @property
     def target(self):
-        target = self.chunk_tokens
+        fraction = 0.48
+        if self.thinking_enabled:
+            fraction = 0.24 if self.max_tokens <= 8192 else 0.36
+        output_cap = max(256, int(self.max_tokens * fraction))
         if self.full_context:
-            target = max(target, int(self.max_tokens * 0.48))
-        return min(self.hard, target)
+            return min(self.hard, output_cap)
+        return min(self.hard, self.chunk_tokens, output_cap)
 
 
-def split_points(block, parts, text):
-    if block.kind == "paragraph":
-        for pos, raw, kind, _ in parts:
-            if not kind:
-                for match in SENTENCE.finditer(raw):
-                    yield pos + match.end()
+def boundaries(parts, *patterns):
+    for pos, raw, kind, _ in parts:
+        if not kind:
+            for pattern in patterns:
+                for match in re.finditer(pattern, raw):
+                    yield pos + match.start()
+
+
+def split_points(block, parts):
+    if block.kind in ("paragraph", "caption"):
+        yield from boundaries(parts, SENTENCE, r"\n+")
     elif block.kind == "list":
-        for m in re.finditer(r"\n(?= *(?:- |\d+\. ))", text):
-            yield m.start()
+        yield from boundaries(parts, r"\n(?= *(?:- |\d+\. ))")
     elif block.kind == "table":
         for pos, _, _, slot in parts:
             # The leading newline belongs to the next row, not the virtual header.
@@ -66,7 +74,7 @@ def split_points(block, parts, text):
                 yield pos
 
 
-def bisect_refs(ir, refs):
+def bisect_refs(ir, refs, *, allow_clauses=True):
     """Return ephemeral slices only; never split a table or protected span."""
     block = ir.blocks[refs[0]["block_id"] - 1]
     if block.kind == "table":
@@ -74,29 +82,41 @@ def bisect_refs(ir, refs):
     if len(refs) > 1:
         mid = len(refs) // 2
         return refs[:mid], refs[mid:]
-    if block.kind not in ("paragraph", "list"):
+    if block.kind not in ("paragraph", "list", "caption"):
         return None
     ref = refs[0]
     lo, hi = ref["start"], ref["end"]
     parts = list(pieces(block, compact=False))
     text = "".join(raw for _, raw, _, _ in parts)
-    points = list(split_points(block, parts, text))
-    if block.kind == "paragraph":
-        points.extend(
-            pos + m.start()
-            for pos, raw, kind, _ in parts
-            if not kind
-            for m in re.finditer(r"\n+", raw)
-        )
-    candidates = (n for n in points if lo < n < hi)
-    mid = min(candidates, key=lambda n: abs(2 * n - lo - hi), default=None)
-    if mid is None or not text[lo:mid].strip() or not text[mid:hi].strip():
+    # A trailing emphasis delimiter on a caption isn't a second sentence.
+    trim = " \t\r\n*" if block.kind == "caption" else None
+    first = hi - len(text[lo:hi].lstrip(trim))
+    last = lo + len(text[lo:hi].rstrip(trim))
+
+    def nearest(points):
+        candidates = (n for n in points if first < n < last)
+        return min(candidates, key=lambda n: abs(2 * n - lo - hi), default=None)
+
+    mid = nearest(split_points(block, parts))
+    if mid is None and allow_clauses and block.kind != "list":
+        mid = nearest(boundaries(parts, r"(?<=[;；,，:：])\s+"))
+        if mid is None:
+            mid = nearest(boundaries(parts, r" +"))
+    if mid is None:
         return None
     # Preserve indentation on nested list items.
     right = (
         mid + 1 if block.kind == "list" else mid + len(text[mid:hi]) - len(text[mid:hi].lstrip())
     )
     return [dict(ref, end=mid)], [dict(ref, start=right)]
+
+
+def join_continuation(left, right, *, newline=False):
+    left, right = left.rstrip(), right.lstrip()
+    if newline:
+        return left + "\n\n" + right
+    tight = CJK.search(left[-1:]) and CJK.search(right[:1])
+    return left + ("" if tight else " ") + right
 
 
 def chunk(ir, budget=Budget()):
@@ -158,9 +178,9 @@ def chunk(ir, budget=Budget()):
             # L5 uses the first block's path even if the chunk crosses sections.
             path = json.dumps(b.section_path, ensure_ascii=False) if b.section_path else ""
             hard = budget.hard - estimate(path)
-        # A page-spanning paragraph is a single translation, not two page slices.
-        limit = hard if b.end_page else min(target, hard)
-        points = [] if cost <= limit else list(split_points(b, parts, text))
+        # Keep page-spanning prose and individual captions intact when they fit.
+        limit = hard if b.end_page or b.kind == "caption" else min(target, hard)
+        points = [] if cost <= limit else list(split_points(b, pieces(b, compact=False)))
         header = points[0] if b.kind == "table" and points else 0
         # A virtual header always travels with at least one complete body row.
         if header:

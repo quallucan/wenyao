@@ -203,7 +203,15 @@ async def test_diagnostics_and_discovery(app, api, samples):
 
     def mock(req):
         if req.method == "GET":
-            return httpx.Response(200, json={"data": [{"id": "z"}, {"id": "lab-7b"}]})
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "z", "context_length": 64000, "max_output_tokens": 8192},
+                        {"id": "lab-7b"},
+                    ]
+                },
+            )
         assert json.loads(req.content)["messages"][-1]["content"] == "OK"
         return sse(choice("OK", "stop"))
 
@@ -212,14 +220,15 @@ async def test_diagnostics_and_discovery(app, api, samples):
     assert data["ok"] and data["ttft_ms"] == 0 and data["stream"]
     r = await api.get(url + "/models", headers=headers())
     assert r.json()["items"] == [
-        {"model_id": "lab-7b", "origin": "both"},
-        {"model_id": "z", "origin": "remote"},
+        {"model_id": "lab-7b", "origin": "both", "context_window": None, "max_tokens": None},
+        {"model_id": "z", "origin": "remote", "context_window": 64000, "max_tokens": 8192},
     ]
     app.state.mock = lambda req: httpx.Response(404)
     r = await api.get(url + "/models", headers=headers())
     assert (
         r.json()["warnings"][0]["code"] == "MODEL_LIST_UNAVAILABLE"
         and r.json()["items"][0]["origin"] == "configured"
+        and r.json()["items"][0]["context_window"] is r.json()["items"][0]["max_tokens"] is None
     )
 
 

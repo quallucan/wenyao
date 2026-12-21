@@ -2,6 +2,7 @@ import json
 import re
 
 from app.documents.captions import caption_match
+from app.documents.chunking import join_continuation
 from app.export.bibliography import consolidate
 
 TAG = re.compile(r"^【[^【】\r\n]{1,128}】[ \t]*(?:\n+)?")
@@ -70,6 +71,39 @@ class MarkdownAssembler:
                 sep = ""
         return sep + text
 
+    def join_captions(self, chunks):
+        """Expose a single figure even when a hard input limit forced multiple checkpoints."""
+        pending = None
+        for row in chunks:
+            ref = row["block_refs_json"][0]
+            block_id = ref["block_id"]
+            if pending and (
+                not ref["start"] or block_id != pending["block_refs_json"][0]["block_id"]
+            ):
+                yield pending
+                pending = None
+            if block_id not in self.labels:
+                yield row
+            elif not pending:
+                pending = dict(row)
+            else:
+                raw = row["source_markdown"]
+                pending["source_markdown"] += raw
+                if pending["status"] not in ("completed", "preserved"):
+                    continue
+                if row["status"] != "completed":
+                    pending.update(status=row["status"], chunk_index=row["chunk_index"])
+                if row["status"] not in ("completed", "preserved"):
+                    pending["translated_markdown"] = None
+                else:
+                    pending["translated_markdown"] = join_continuation(
+                        pending["translated_markdown"],
+                        row["translated_markdown"],
+                        newline=raw.startswith("\n"),
+                    )
+        if pending:
+            yield pending
+
     def fragments(self, chunks, *, prefix_only=False, page_only=False):
         """Canonical manuscript order, with original chunk numbers for PDF diagnostics.
 
@@ -79,7 +113,7 @@ class MarkdownAssembler:
         last = None
         prose = []
         captions = {}
-        for index, c in enumerate(chunks):
+        for index, c in enumerate(self.join_captions(chunks)):
             if c["status"] not in ("completed", "preserved"):
                 if prefix_only:
                     break

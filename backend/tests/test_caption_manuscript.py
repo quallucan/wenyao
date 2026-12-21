@@ -7,10 +7,11 @@ import pymupdf
 import pytest
 
 from app.api.schemas.common import Style
-from app.documents.chunking import Budget, chunk
+from app.documents.chunking import Budget, bisect_refs, chunk
 from app.documents.ir import Builder, inline, markdown
 from app.documents.parsers import Parser
 from app.documents.parsers.vlm_ocr import PROMPTS, parse_pages
+from app.documents.protection import protect
 from app.export.markdown import MarkdownAssembler, caption_text
 from app.export.typst import Transpiler, TypstExportEngine
 from app.platform.fonts import FontRegistry
@@ -71,6 +72,82 @@ def test_vision_body_and_complete_captions(full):
     assert second.translated_markdown == bridge + "\n\nBody."
     assert [f.label for f in first.figures] == ["Fig. 1", "Table 1"]
     assert [f.label for f in second.figures] == ["Fig. 2"]
+
+
+def test_page_hierarchy_after_rubric_removal():
+    ir = parse(
+        page("# Main Title\n\nIntro."),
+        page("# Methods\n\n## Parity\n\nMeasurement.", "Fig. 1. Signal."),
+        page("## Results\n\n### Detail\n\nData."),
+        page("# Article\n\n## Discussion\n\nConclusion."),
+        page("# Appendix\n\n###### Note"),
+    )
+    assert [markdown(b) for b in ir.blocks if b.kind == "heading"] == [
+        "# Main Title",
+        "## Methods",
+        "### Parity",
+        "## Results",
+        "### Detail",
+        "## Discussion",
+        "## Appendix",
+        "###### Note",
+    ]
+    assert all(b.section_path == ["Main Title", "Methods", "Parity"] for b in ir.blocks[3:6])
+    assert ir.blocks[8].section_path == ["Main Title", "Results", "Detail"]
+    assert ir.blocks[10].section_path == ["Main Title", "Discussion"]
+
+
+def test_local_text_heading_levels_per_page():
+    with pymupdf.open() as doc:
+        for title in ("Main Title", "Methods"):
+            p = doc.new_page()
+            p.insert_text((40, 80), title, fontsize=20)
+            p.insert_text((40, 120), "This paragraph describes the experiment in detail.")
+            if title == "Methods":
+                p.insert_text((40, 170), "Parity", fontsize=15)
+                p.insert_text((40, 200), "This paragraph describes another experiment.")
+        ir, _ = Parser("pdf").parse(doc.tobytes())
+    assert [markdown(b) for b in ir.blocks if b.kind == "heading"] == [
+        "# Main Title",
+        "## Methods",
+        "### Parity",
+    ]
+    assert ir.blocks[-1].section_path == ["Main Title", "Methods", "Parity"]
+
+
+@pytest.mark.parametrize("separator", [". ", "\n\n", "; ", " "])
+def test_caption_bisection_avoids_protected_spans(separator):
+    builder = Builder()
+    source = "Left segment $a_i, b_j + c$" + separator + "right `a; b` https://x.test/a"
+    builder.add("caption", content=[inline(source)], target="Fig. 1")
+    ir, _ = builder.finish(b"source", "pdf")
+    left, right = bisect_refs(ir, chunk(ir)[0]["block_refs_json"])
+    halves = [protect(ir, refs) for refs in (left, right)]
+    assert [half.source for half in halves] == [
+        "*Left segment $a_i, b_j + c$" + separator.strip(),
+        "right `a; b` https://x.test/a*",
+    ]
+    assert [m["raw"] for half in halves for m in half.mapping] == [
+        "$a_i, b_j + c$",
+        "`a; b`",
+        "https://x.test/a",
+    ]
+
+
+@pytest.mark.parametrize("separator", [". ", "\n\n"])
+def test_caption_over_hard_budget_is_one_figure(separator):
+    text = separator.join(f"Signal {i} with $x_i$" for i in range(30))
+    ir = parse(page("", "Fig. 1. " + text))
+    rows = chunk(ir, Budget(context_window=3000, max_tokens=900))
+    assert len(rows) > 1
+    for c in rows:
+        c.update(status="completed", translated_markdown=c["source_markdown"].strip())
+    (figure,) = page_views(ir, rows)[0].figures
+    assert figure.translated_markdown == figure.source_markdown == f"*Fig. 1. {text}*"
+    assert (
+        MarkdownAssembler(ir, None).assemble(rows, [])
+        == f"---\n\n## 图表说明\n\n### Fig. 1\n\n{text}\n"
+    )
 
 
 def test_local_text_keeps_spaced_panel_descriptions_together():

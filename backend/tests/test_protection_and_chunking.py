@@ -176,6 +176,11 @@ def test_full_context_targets_are_output_and_input_bounded():
     ir, _ = Parser("markdown").parse(paper.encode())
     large = Budget(max_tokens=16384, full_context=True)
     assert large.target == 7864
+    assert Budget(max_tokens=16384, full_context=True, thinking_enabled=True).target == 5898
+    assert Budget(max_tokens=8192, full_context=True, thinking_enabled=True).target == 1966
+    assert Budget(max_tokens=4096, context_window=8192, thinking_enabled=True).target == 983
+    assert Budget(chunk_tokens=5000, max_tokens=4096).target == 1966
+    assert Budget(chunk_tokens=10, max_tokens=12, full_context=True).target == 256
     assert len(chunk(ir, large)) == 1
     medium = Budget(max_tokens=8192, full_context=True)
     assert medium.target == 3932
@@ -188,14 +193,16 @@ def test_full_context_targets_are_output_and_input_bounded():
 
 def test_exact_fit_reserves_only_one_separator():
     ir, _ = Parser("markdown").parse(b"abcdefghijkl\n\nabcdefghijkl")
-    assert len(chunk(ir, Budget(chunk_tokens=10, max_tokens=12, full_context=True))) == 1
-    assert len(chunk(ir, Budget(chunk_tokens=9, max_tokens=12, full_context=True))) == 2
+    assert len(chunk(ir, Budget(chunk_tokens=10, max_tokens=12))) == 1
+    assert len(chunk(ir, Budget(chunk_tokens=9, max_tokens=12))) == 2
 
 
 def test_full_context_split_list_joins_before_next_section():
     source = "- First item is long\n- Second item\n\n# B"
     ir, _ = Parser("markdown").parse(source.encode())
-    rows = chunk(ir, Budget(chunk_tokens=10, max_tokens=12, full_context=True))
+    rows = chunk(
+        ir, Budget(context_window=1024, max_tokens=12, prompt_overhead=899, full_context=True)
+    )
     assert len(rows) == 2 and len(rows[-1]["block_refs_json"]) == 2
     for row in rows:
         row.update(status="completed", translated_markdown=row["source_markdown"])
