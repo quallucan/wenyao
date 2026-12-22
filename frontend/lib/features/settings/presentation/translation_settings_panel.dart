@@ -6,6 +6,9 @@ import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/features/glossary/application/glossary_controller.dart';
 import 'package:ai_translator/features/glossary/presentation/glossary_picker.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
+import 'package:ai_translator/features/settings/presentation/settings_row.dart';
+import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
+import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -243,152 +246,207 @@ final class _TranslationSettingsPanelState
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsControllerProvider).settings;
+    final newlineShortcut = ref.watch(
+      sessionControllerProvider.select((s) => s.textNewlineShortcut),
+    );
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('翻译模式与术语', style: Theme.of(context).textTheme.titleLarge),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<TranslationMode>(
-                  value: settings.translationMode,
-                  decoration: const InputDecoration(labelText: '翻译模式'),
-                  items: const [
-                    DropdownMenuItem(
-                      value: TranslationMode.academic_research,
-                      child: Text('学术科研（物理 / AI 标准）'),
-                    ),
-                    DropdownMenuItem(
-                      value: TranslationMode.general,
-                      child: Text('通用流畅'),
-                    ),
-                    DropdownMenuItem(
-                      value: TranslationMode.custom,
-                      child: Text('用户自定义'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v == null) return;
-                    setState(() => _editingPrompt = false);
-                    ref
-                        .read(settingsControllerProvider.notifier)
-                        .updateDraft(settings.copyWith(translationMode: v));
-                  },
+          const SettingsSectionHeader(title: '翻译模式与术语'),
+          SettingsItemRow(
+            label: '翻译模式',
+            control: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 220, maxWidth: 320),
+                  child: DropdownButtonFormField<TranslationMode>(
+                    value: settings.translationMode,
+                    isExpanded: true,
+                    decoration: settingsControlDecoration(),
+                    items: const [
+                      DropdownMenuItem(
+                        value: TranslationMode.academic_research,
+                        child: Text('学术科研（物理 / AI 标准）'),
+                      ),
+                      DropdownMenuItem(
+                        value: TranslationMode.general,
+                        child: Text('通用流畅'),
+                      ),
+                      DropdownMenuItem(
+                        value: TranslationMode.custom,
+                        child: Text('用户自定义'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setState(() => _editingPrompt = false);
+                      ref
+                          .read(settingsControllerProvider.notifier)
+                          .updateDraft(settings.copyWith(translationMode: v));
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                key: const Key('custom-prompt-open'),
-                onPressed: _openCustomPrompt,
-                icon: const Icon(Icons.tune),
-                label: const Text('用户自定义提示词'),
-              ),
-            ],
+                OutlinedButton.icon(
+                  key: const Key('custom-prompt-open'),
+                  onPressed: _openCustomPrompt,
+                  icon: const Icon(Icons.tune),
+                  label: const Text('用户自定义提示词'),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           _activePromptCard(settings),
-          DropdownButtonFormField<Strictness>(
-            value: settings.strictness,
-            decoration: const InputDecoration(labelText: '输出严格度'),
-            items: const [
-              DropdownMenuItem(value: Strictness.strict, child: Text('严格遵循模板')),
-              DropdownMenuItem(value: Strictness.balanced, child: Text('均衡容错')),
-            ],
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(strictness: v)),
-          ),
-          DropdownButtonFormField<PdfParserMode>(
-            key: const Key('default-pdf-parser'),
-            value: settings.pdfParser,
-            decoration: const InputDecoration(labelText: '默认 PDF 解析方式'),
-            items: PdfParserMode.values
-                .map(
-                  (mode) => DropdownMenuItem(
-                    value: mode,
-                    child: Text(mode.displayLabel),
-                  ),
-                )
-                .toList(),
-            onChanged: (mode) {
-              if (mode == null) return;
-              ref
+          const SizedBox(height: 8),
+          SettingsItemRow(
+            label: '输出严格度',
+            control: DropdownButtonFormField<Strictness>(
+              value: settings.strictness,
+              isExpanded: true,
+              decoration: settingsControlDecoration(),
+              items: const [
+                DropdownMenuItem(
+                  value: Strictness.strict,
+                  child: Text('严格遵循模板'),
+                ),
+                DropdownMenuItem(
+                  value: Strictness.balanced,
+                  child: Text('均衡容错'),
+                ),
+              ],
+              onChanged: (v) => ref
                   .read(settingsControllerProvider.notifier)
-                  .updatePdfParser(mode);
-            },
+                  .updateDraft(settings.copyWith(strictness: v)),
+            ),
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            children: [
-              SizedBox(
-                width: 160,
-                child: TextField(
-                  controller: _concurrency,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '文档并发数（1–5）'),
-                ),
+          SettingsItemRow(
+            label: '限流最大重试次数（0–8）',
+            control: TextField(
+              controller: _retries,
+              keyboardType: TextInputType.number,
+              decoration: settingsControlDecoration(),
+            ),
+          ),
+          SettingsItemRow(
+            label: '短期限流自动等待',
+            description: '不是硬额度换模',
+            control: Align(
+              alignment: Alignment.centerRight,
+              child: Switch(
+                value: settings.autoWait,
+                onChanged: (v) => ref
+                    .read(settingsControllerProvider.notifier)
+                    .updateDraft(settings.copyWith(autoWait: v)),
               ),
-              SizedBox(
-                width: 180,
-                child: TextField(
-                  controller: _chunks,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: '常规分块上限（Token，256–8192）',
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 160,
-                child: TextField(
-                  controller: _retries,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: '限流最大重试次数（0–8）'),
-                ),
-              ),
-            ],
+            ),
           ),
-          SwitchListTile(
-            value: settings.autoWait,
-            title: const Text('短期限流自动等待（不是硬额度换模）'),
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(autoWait: v)),
-          ),
-          FilledButton(
-            onPressed: () {
-              final concurrency = int.tryParse(_concurrency.text) ?? 0;
-              final chunks = int.tryParse(_chunks.text) ?? 0;
-              final retries = int.tryParse(_retries.text) ?? -1;
-              if (concurrency < 1 ||
-                  concurrency > 5 ||
-                  chunks < 256 ||
-                  chunks > 8192 ||
-                  retries < 0 ||
-                  retries > 8) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('请检查并发、分块和重试范围')));
-                return;
-              }
-              ref
-                  .read(settingsControllerProvider.notifier)
-                  .updateDraft(
-                    settings.copyWith(
-                      docConcurrency: concurrency,
-                      chunkTokens: chunks,
-                      maxRetries: retries,
-                    ),
-                  );
-              ref.read(settingsControllerProvider.notifier).save();
-            },
-            child: const Text('保存翻译设置'),
-          ),
-          const Divider(height: 32),
+          const SizedBox(height: 8),
           const GlossaryManager(),
+          const Divider(height: 36),
+          const SettingsSectionHeader(title: '文本翻译'),
+          SettingsItemRow(
+            label: '换行快捷键',
+            description:
+                '当前：${newlineShortcut.displayLabel} 换行，${newlineShortcut.submitShortcutLabel} 开始翻译',
+            control: DropdownButtonFormField<TextNewlineShortcut>(
+              key: const Key('text-newline-shortcut'),
+              value: newlineShortcut,
+              isExpanded: true,
+              decoration: settingsControlDecoration(),
+              items: TextNewlineShortcut.values
+                  .map(
+                    (value) => DropdownMenuItem(
+                      value: value,
+                      child: Text(value.displayLabel),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value == null) return;
+                ref
+                    .read(sessionControllerProvider.notifier)
+                    .setTextNewlineShortcut(value);
+              },
+            ),
+          ),
+          const Divider(height: 36),
+          const SettingsSectionHeader(title: '文档翻译'),
+          SettingsItemRow(
+            label: '默认 PDF 解析方式',
+            control: DropdownButtonFormField<PdfParserMode>(
+              key: const Key('default-pdf-parser'),
+              value: settings.pdfParser,
+              isExpanded: true,
+              decoration: settingsControlDecoration(),
+              items: PdfParserMode.values
+                  .map(
+                    (mode) => DropdownMenuItem(
+                      value: mode,
+                      child: Text(mode.displayLabel),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (mode) {
+                if (mode == null) return;
+                ref
+                    .read(settingsControllerProvider.notifier)
+                    .updatePdfParser(mode);
+              },
+            ),
+          ),
+          SettingsItemRow(
+            label: '文档并发数（1–5）',
+            control: TextField(
+              controller: _concurrency,
+              keyboardType: TextInputType.number,
+              decoration: settingsControlDecoration(),
+            ),
+          ),
+          SettingsItemRow(
+            label: '常规分块上限（Token，256–8192）',
+            control: TextField(
+              controller: _chunks,
+              keyboardType: TextInputType.number,
+              decoration: settingsControlDecoration(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton(
+              onPressed: () {
+                final concurrency = int.tryParse(_concurrency.text) ?? 0;
+                final chunks = int.tryParse(_chunks.text) ?? 0;
+                final retries = int.tryParse(_retries.text) ?? -1;
+                if (concurrency < 1 ||
+                    concurrency > 5 ||
+                    chunks < 256 ||
+                    chunks > 8192 ||
+                    retries < 0 ||
+                    retries > 8) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('请检查并发、分块和重试范围')));
+                  return;
+                }
+                ref
+                    .read(settingsControllerProvider.notifier)
+                    .updateDraft(
+                      settings.copyWith(
+                        docConcurrency: concurrency,
+                        chunkTokens: chunks,
+                        maxRetries: retries,
+                      ),
+                    );
+                ref.read(settingsControllerProvider.notifier).save();
+              },
+              child: const Text('保存翻译设置'),
+            ),
+          ),
         ],
       ),
     );

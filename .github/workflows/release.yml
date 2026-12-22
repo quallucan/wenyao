@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.1.0-alpha1)"
+        description: "Release version (e.g. 0.1.0-alpha2)"
         required: true
-        default: "0.1.0-alpha1"
+        default: "0.1.0-alpha2"
 
 permissions:
   contents: write
@@ -129,10 +129,26 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VER: ${{ needs.meta.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          ver = os.environ["VER"]
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          body = m.group(1).strip() if m else f"文鳐 (Wenyao) v{ver}"
+          Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
+          print(body)
+          PY
       - name: Verify all 4 release packages & generate SHA256SUMS.txt
         working-directory: release-assets
         run: |
@@ -146,5 +162,6 @@ jobs:
         with:
           name: "文鳐 (Wenyao) v${{ needs.meta.outputs.version }}"
           prerelease: ${{ needs.meta.outputs.prerelease }}
+          body_path: release-notes.md
           generate_release_notes: true
           files: release-assets/*

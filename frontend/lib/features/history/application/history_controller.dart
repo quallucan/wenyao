@@ -104,18 +104,35 @@ final class HistoryController extends Notifier<HistoryState> {
 
   Future<void> pin(HistoryItem item, bool pinned) async {
     final previous = state.items;
+    final previousTotal = state.total;
+    final filterPinned = state.filter.isPinned;
+    final removedByFilter =
+        filterPinned != null && filterPinned != pinned;
     state = state.copyWith(
-      items: [
-        for (final current in previous)
-          current.historyId == item.historyId
-              ? current.copyWith(isPinned: pinned)
-              : current,
-      ],
+      items: removedByFilter
+          ? [
+              for (final current in previous)
+                if (current.historyId != item.historyId) current,
+            ]
+          : [
+              for (final current in previous)
+                current.historyId == item.historyId
+                    ? current.copyWith(isPinned: pinned)
+                    : current,
+            ],
+      total: removedByFilter ? (previousTotal - 1).clamp(0, 1 << 30) : previousTotal,
     );
     try {
       await _client.setHistoryPinned(item.historyId, pinned);
+      if (removedByFilter) {
+        await load();
+      }
     } catch (error) {
-      state = state.copyWith(items: previous, error: error);
+      state = state.copyWith(
+        items: previous,
+        total: previousTotal,
+        error: error,
+      );
     }
   }
 
@@ -136,11 +153,14 @@ final class HistoryController extends Notifier<HistoryState> {
   }
 
   /// Returns null when the requested history selection was already absent.
-  Future<int?> deleteBatch({bool confirmAll = false}) async {
+  Future<int?> deleteBatch({
+    HistoryFilter? filter,
+    bool confirmAll = false,
+  }) async {
     int? deleted;
     try {
       deleted = await _client.deleteHistory(
-        filter: state.filter,
+        filter: filter ?? state.filter,
         confirmAll: confirmAll,
       );
     } catch (error) {
@@ -149,6 +169,7 @@ final class HistoryController extends Notifier<HistoryState> {
         rethrow;
       }
     }
+    state = state.copyWith(offset: 0);
     await load();
     return deleted;
   }

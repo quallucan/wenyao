@@ -102,6 +102,10 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
   void setMode(TranslationMode? mode) =>
       state = state.copyWith(translationMode: mode);
   void setRoute(Route? route) => state = state.copyWith(route: route);
+  Future<void> retranslateWithRoute(Route? route) async {
+    setRoute(route);
+    await submit();
+  }
   void setGlossaryIds(Iterable<String> ids) {
     final ordered = <String>[];
     for (final id in ids) {

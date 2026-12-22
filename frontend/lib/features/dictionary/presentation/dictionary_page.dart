@@ -191,16 +191,21 @@ final class _DictionaryPageState extends ConsumerState<DictionaryPage> {
                       icon: const Icon(Icons.copy_all),
                     ),
                     IconButton(
-                      tooltip: state.historyId == null ? '历史不可用' : '收藏',
+                      tooltip: state.historyId == null
+                          ? '历史不可用'
+                          : state.isPinned
+                          ? '已收藏（免自动过期），点击取消'
+                          : '收藏此条（免自动过期）',
                       onPressed: state.historyId == null
                           ? null
                           : () => ref
                                 .read(dictionaryControllerProvider.notifier)
                                 .pin(!state.isPinned),
                       icon: Icon(
-                        state.isPinned
-                            ? Icons.push_pin
-                            : Icons.push_pin_outlined,
+                        state.isPinned ? Icons.star : Icons.star_border,
+                        color: state.isPinned
+                            ? Theme.of(context).colorScheme.primary
+                            : null,
                       ),
                     ),
                     TextButton.icon(

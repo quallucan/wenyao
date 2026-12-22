@@ -3,6 +3,7 @@ import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
 import 'package:ai_translator/core/theme/app_theme.dart';
 import 'package:ai_translator/core/theme/density_tokens.dart';
+import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,6 +39,7 @@ SessionState readySession({
   Health? health,
   Info? info,
   bool thinkingEnabled = false,
+  TextNewlineShortcut textNewlineShortcut = TextNewlineShortcut.enter,
 }) => SessionState(
   status: SessionStatus.ready,
   client: client,
@@ -48,6 +50,7 @@ SessionState readySession({
   catalog: catalog,
   trustDomainKey: 'test:trust-domain',
   thinkingEnabled: thinkingEnabled,
+  textNewlineShortcut: textNewlineShortcut,
 );
 
 class TestSessionController extends SessionController {

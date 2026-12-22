@@ -1,14 +1,14 @@
 ; Wenyao (文鳐) Windows x64 Inno Setup 6 Installer Script
-; Compile via: ISCC.exe /DMyAppVersion=0.1.0-alpha1 /DSourceDir=... /DOutputDir=... wenyao.iss
+; Compile via: ISCC.exe /DMyAppVersion=0.1.0-alpha2 /DSourceDir=... /DOutputDir=... wenyao.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0-alpha1"
+  #define MyAppVersion "0.1.0-alpha2"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\installer-stage"
 #endif
 #ifndef OutputDir
-  #define OutputDir "..\..\dist\release\0.1.0-alpha1"
+  #define OutputDir "..\..\dist\release\0.1.0-alpha2"
 #endif
 
 #define MyAppName "文鳐"

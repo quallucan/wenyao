@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "ai-translator-backend"
 BUNDLE = ROOT / "dist" / NAME
 FLUTTER = ROOT.parent / "frontend/build/windows/x64/runner/Release"
-APP_VERSION = "0.1.0-alpha1"
+APP_VERSION = "0.1.0-alpha2"
 
 EXCLUDES = (
     "tkinter",

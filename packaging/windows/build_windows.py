@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 FLUTTER_RELEASE = ROOT / "frontend/build/windows/x64/runner/Release"
 BACKEND_BUNDLE = ROOT / "backend/dist/ai-translator-backend"
-DEFAULT_VERSION = "0.1.0-alpha1"
+DEFAULT_VERSION = "0.1.0-alpha2"
 ISS_SCRIPT = Path(__file__).resolve().parent / "wenyao.iss"
 
 

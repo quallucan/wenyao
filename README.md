@@ -37,16 +37,16 @@
 
 ---
 
-## 下载与安装（`0.1.0-alpha1`）
+## 下载与安装（`0.1.0-alpha2`）
 
-首个公测版本提供 4 种发行形态（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：
+当前公测版本提供 4 种发行形态（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：
 
 | 平台 | 发行包 | 使用方式 |
 | --- | --- | --- |
-| **Windows x64 便携版** | `Wenyao-0.1.0-alpha1-win64-portable.zip` | 解压至任意可写本地目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
-| **Windows x64 安装版** | `Wenyao-0.1.0-alpha1-win64-setup.exe` | 双击安装向导，自动创建开始菜单与可选桌面快捷方式，数据保存于 `%APPDATA%\AITranslator` |
-| **Debian / Ubuntu 安装版** | `wenyao_0.1.0-alpha1_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-alpha1_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
-| **Linux 通用免安装版** | `Wenyao-0.1.0-alpha1-x86_64.AppImage` | 执行 `chmod +x Wenyao-0.1.0-alpha1-x86_64.AppImage && ./Wenyao-0.1.0-alpha1-x86_64.AppImage` |
+| **Windows x64 便携版** | `Wenyao-0.1.0-alpha2-win64-portable.zip` | 解压至任意可写本地目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
+| **Windows x64 安装版** | `Wenyao-0.1.0-alpha2-win64-setup.exe` | 双击安装向导，自动创建开始菜单与可选桌面快捷方式，数据保存于 `%APPDATA%\AITranslator` |
+| **Debian / Ubuntu 安装版** | `wenyao_0.1.0-alpha2_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-alpha2_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
+| **Linux 通用免安装版** | `Wenyao-0.1.0-alpha2-x86_64.AppImage` | 执行 `chmod +x Wenyao-0.1.0-alpha2-x86_64.AppImage && ./Wenyao-0.1.0-alpha2-x86_64.AppImage` |
 
 > **安全说明**：API Key 始终托管于操作系统凭据库（Windows 凭据管理器 / Linux `gnome-keyring` 或 `kwallet` Secret Service），切换设备时需重新输入。
 
@@ -104,13 +104,13 @@ uv run python packaging/build_sidecar.py
 
 # 2a. Windows：构建 Flutter Release + 便携版 ZIP + 安装版 Setup EXE（需 Inno Setup 6）
 cd ../frontend && flutter build windows --release
-cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-alpha1
+cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-alpha2
 
 # 2b. Linux：构建 Flutter Release + Debian .deb + AppImage
 cd ../frontend && flutter build linux --release
 cd ..
-./packaging/linux/build_deb.sh 0.1.0-alpha1
-./packaging/linux/build_appimage.sh 0.1.0-alpha1
+./packaging/linux/build_deb.sh 0.1.0-alpha2
+./packaging/linux/build_appimage.sh 0.1.0-alpha2
 ```
 
 ---

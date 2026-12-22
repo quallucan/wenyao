@@ -34,6 +34,7 @@ final class SessionState {
     this.lastRoutes = const {},
     this.modelDisplayNames = const {},
     this.thinkingEnabled = false,
+    this.textNewlineShortcut = TextNewlineShortcut.enter,
   });
   final SessionStatus status;
   final ApiClient? client;
@@ -51,6 +52,7 @@ final class SessionState {
   final Map<TaskType, Route> lastRoutes;
   final Map<String, String> modelDisplayNames;
   final bool thinkingEnabled;
+  final TextNewlineShortcut textNewlineShortcut;
   bool get isReady =>
       status == SessionStatus.ready || status == SessionStatus.degraded;
   bool get pdfEnabled => health?.typstAvailable ?? false;
@@ -72,6 +74,7 @@ final class SessionState {
     Map<TaskType, Route>? lastRoutes,
     Map<String, String>? modelDisplayNames,
     bool? thinkingEnabled,
+    TextNewlineShortcut? textNewlineShortcut,
   }) => SessionState(
     status: status ?? this.status,
     client: client ?? this.client,
@@ -89,6 +92,7 @@ final class SessionState {
     lastRoutes: lastRoutes ?? this.lastRoutes,
     modelDisplayNames: modelDisplayNames ?? this.modelDisplayNames,
     thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
+    textNewlineShortcut: textNewlineShortcut ?? this.textNewlineShortcut,
   );
 }
 
@@ -165,6 +169,7 @@ class SessionController extends Notifier<SessionState> {
         lastRoutes: bootstrap.lastRoutes,
         modelDisplayNames: bootstrap.modelDisplayNames,
         thinkingEnabled: bootstrap.thinkingEnabled,
+        textNewlineShortcut: bootstrap.textNewlineShortcut,
       );
       if (bootstrap.mode == BackendModePreference.remote) {
         await _startRemote(bootstrap);
@@ -354,7 +359,10 @@ class SessionController extends Notifier<SessionState> {
     state = state.copyWith(status: SessionStatus.recovering);
     await ref.read(subscriptionRegistryProvider.notifier).abortAll();
     await _dependencies.bootstrapStore.save(
-      bootstrap.copyWith(thinkingEnabled: state.thinkingEnabled),
+      bootstrap.copyWith(
+        thinkingEnabled: state.thinkingEnabled,
+        textNewlineShortcut: state.textNewlineShortcut,
+      ),
     );
     await bootstrapSession();
   }
@@ -369,6 +377,12 @@ class SessionController extends Notifier<SessionState> {
   void setThinkingEnabled(bool value) {
     if (state.thinkingEnabled == value) return;
     state = state.copyWith(thinkingEnabled: value);
+    unawaited(saveClientPreferences());
+  }
+
+  void setTextNewlineShortcut(TextNewlineShortcut value) {
+    if (state.textNewlineShortcut == value) return;
+    state = state.copyWith(textNewlineShortcut: value);
     unawaited(saveClientPreferences());
   }
 
@@ -451,6 +465,7 @@ class SessionController extends Notifier<SessionState> {
         lastRoutes: state.lastRoutes,
         modelDisplayNames: state.modelDisplayNames,
         thinkingEnabled: state.thinkingEnabled,
+        textNewlineShortcut: state.textNewlineShortcut,
       ),
     );
   }

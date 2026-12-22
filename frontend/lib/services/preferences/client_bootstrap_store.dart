@@ -3,6 +3,31 @@ import 'dart:io';
 
 import 'package:ai_translator/core/contracts/contracts.dart';
 
+enum TextNewlineShortcut {
+  enter,
+  ctrlOrShiftEnter;
+
+  String get wireValue => switch (this) {
+    TextNewlineShortcut.enter => 'enter',
+    TextNewlineShortcut.ctrlOrShiftEnter => 'ctrl_shift_enter',
+  };
+
+  String get displayLabel => switch (this) {
+    TextNewlineShortcut.enter => 'Enter',
+    TextNewlineShortcut.ctrlOrShiftEnter => 'Ctrl/Shift+Enter',
+  };
+
+  String get submitShortcutLabel => switch (this) {
+    TextNewlineShortcut.enter => 'Ctrl/Shift+Enter',
+    TextNewlineShortcut.ctrlOrShiftEnter => 'Enter',
+  };
+
+  static TextNewlineShortcut fromWire(Object? value) =>
+      value == 'ctrl_shift_enter'
+          ? TextNewlineShortcut.ctrlOrShiftEnter
+          : TextNewlineShortcut.enter;
+}
+
 final class ClientBootstrap {
   const ClientBootstrap({
     this.mode = BackendModePreference.sidecar,
@@ -13,6 +38,7 @@ final class ClientBootstrap {
     this.lastRoutes = const {},
     this.modelDisplayNames = const {},
     this.thinkingEnabled = false,
+    this.textNewlineShortcut = TextNewlineShortcut.enter,
   });
   final BackendModePreference mode;
   final String? remoteUrl;
@@ -22,6 +48,7 @@ final class ClientBootstrap {
   final Map<TaskType, Route> lastRoutes;
   final Map<String, String> modelDisplayNames;
   final bool thinkingEnabled;
+  final TextNewlineShortcut textNewlineShortcut;
 
   factory ClientBootstrap.fromJson(Json json) {
     checkKeys(
@@ -36,6 +63,7 @@ final class ClientBootstrap {
         'last_routes',
         'model_display_names',
         'thinking_enabled',
+        'text_newline_shortcut',
       },
     );
     return ClientBootstrap(
@@ -56,6 +84,9 @@ final class ClientBootstrap {
       thinkingEnabled: json['thinking_enabled'] == null
           ? false
           : boolValue(json['thinking_enabled']),
+      textNewlineShortcut: TextNewlineShortcut.fromWire(
+        json['text_newline_shortcut'],
+      ),
     );
   }
   Json toJson() => {
@@ -70,6 +101,7 @@ final class ClientBootstrap {
     },
     'model_display_names': modelDisplayNames,
     'thinking_enabled': thinkingEnabled,
+    'text_newline_shortcut': textNewlineShortcut.wireValue,
   };
 
   ClientBootstrap copyWith({
@@ -81,6 +113,7 @@ final class ClientBootstrap {
     Map<TaskType, Route>? lastRoutes,
     Map<String, String>? modelDisplayNames,
     bool? thinkingEnabled,
+    TextNewlineShortcut? textNewlineShortcut,
   }) => ClientBootstrap(
     mode: mode ?? this.mode,
     remoteUrl: remoteUrl ?? this.remoteUrl,
@@ -90,6 +123,7 @@ final class ClientBootstrap {
     lastRoutes: lastRoutes ?? this.lastRoutes,
     modelDisplayNames: modelDisplayNames ?? this.modelDisplayNames,
     thinkingEnabled: thinkingEnabled ?? this.thinkingEnabled,
+    textNewlineShortcut: textNewlineShortcut ?? this.textNewlineShortcut,
   );
 
   static Map<TaskType, Route> _lastRoutesFromJson(Object? value) {

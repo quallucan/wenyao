@@ -3,6 +3,7 @@ import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/core/routing/route_options.dart';
 import 'package:ai_translator/core/widgets/error_feedback.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
+import 'package:ai_translator/features/settings/presentation/settings_row.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1392,9 +1393,10 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('默认模型设置', style: Theme.of(context).textTheme.titleLarge),
-        const Text(
-          '优先级：当前翻译页临时选择 → 各场景默认模型 → 全局默认模型；未单独绑定时自动使用首个已配置模型；额度耗尽切换备用模型仍需每次确认。',
+        const SettingsSectionHeader(
+          title: '默认模型设置',
+          subtitle:
+              '优先级：当前翻译页临时选择 → 各场景默认模型 → 全局默认模型；未单独绑定时自动使用首个已配置模型；额度耗尽切换备用模型仍需每次确认。',
         ),
         for (final slot in [
           'default',
@@ -1407,14 +1409,15 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
         ])
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(child: Text(slotLabels[slot]!)),
-                  Expanded(
-                    flex: 2,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: SettingsItemRow(
+                label: slotLabels[slot]!,
+                control: InputDecorator(
+                  decoration: settingsControlDecoration(),
+                  child: DropdownButtonHideUnderline(
                     child: DropdownButton<Route?>(
                       key: Key('route-$slot'),
+                      isDense: true,
                       isExpanded: true,
                       value: switch (slot) {
                         'default' => settings.routes.defaultRoute,
@@ -1447,21 +1450,26 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
                           .setRoute(slot, route),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        FilledButton(
-          onPressed: () {
-            try {
-              SettingsController.validateRoutes(settings.routes, providers);
-              ref.read(settingsControllerProvider.notifier).save();
-            } on FormatException catch (error) {
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(error.message)));
-            }
-          },
-          child: const Text('保存默认模型'),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(
+            onPressed: () {
+              try {
+                SettingsController.validateRoutes(settings.routes, providers);
+                ref.read(settingsControllerProvider.notifier).save();
+              } on FormatException catch (error) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(error.message)));
+              }
+            },
+            child: const Text('保存默认模型'),
+          ),
         ),
       ],
     );

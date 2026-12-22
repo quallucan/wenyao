@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 文鳐
-  version: 0.1.0-alpha1
+  version: 0.1.0-alpha2
 paths:
   /api/v1/health:
     get:

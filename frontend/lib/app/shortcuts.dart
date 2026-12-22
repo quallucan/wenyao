@@ -1,5 +1,7 @@
 import 'package:ai_translator/app/actions.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
+import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
+import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +14,9 @@ final class AppShortcuts extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final actions = ref.watch(appActionRegistryProvider);
+    final newlineShortcut = ref.watch(
+      sessionControllerProvider.select((s) => s.textNewlineShortcut),
+    );
     final path = GoRouterState.of(context).uri.path;
     actions.scope = path.startsWith('/text')
         ? 'text'
@@ -21,6 +26,12 @@ final class AppShortcuts extends ConsumerWidget {
         ? 'settings'
         : 'dictionary';
     void invoke(String name) => actions.invoke(name);
+    final allowCtrlEnterSubmit =
+        actions.scope != 'text' ||
+        newlineShortcut == TextNewlineShortcut.enter;
+    final allowShiftEnterSubmit =
+        actions.scope == 'text' &&
+        newlineShortcut == TextNewlineShortcut.enter;
     final bindings = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
           context.go('/dictionary'),
@@ -34,8 +45,12 @@ final class AppShortcuts extends ConsumerWidget {
           context.go('/settings'),
       const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
           invoke(AppActions.focus),
-      const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
-          invoke(AppActions.submit),
+      if (allowCtrlEnterSubmit)
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
+            invoke(AppActions.submit),
+      if (allowShiftEnterSubmit)
+        const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
+            invoke(AppActions.submit),
       const SingleActivator(LogicalKeyboardKey.escape): () {
         if (!actions.invoke(AppActions.cancel) &&
             Navigator.of(context).canPop())

@@ -30,7 +30,8 @@ void main() {
         expect(find.text('文本'), findsWidgets);
         expect(find.text('文档'), findsWidgets);
         expect(find.text('设置'), findsWidgets);
-        expect(find.text('本机 Sidecar'), findsOneWidget);
+        expect(find.text('选择模型'), findsOneWidget);
+        expect(find.text('本机 Sidecar'), findsNothing);
         expect(find.byIcon(Icons.circle), findsOneWidget);
         expect(tester.takeException(), isNull, reason: '$size');
       }

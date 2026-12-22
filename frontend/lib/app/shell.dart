@@ -192,7 +192,7 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
                                       ),
                                       Text(
                                         session.health?.appVersion ??
-                                            '0.1.0-alpha1',
+                                            '0.1.0-alpha2',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: Theme.of(
@@ -206,7 +206,7 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
                             )
                           : Tooltip(
                               message:
-                                  '文鳐 ${session.health?.appVersion ?? '0.1.0-alpha1'}',
+                                  '文鳐 ${session.health?.appVersion ?? '0.1.0-alpha2'}',
                               child: Image.asset(
                                 'assets/icons/app_icon.png',
                                 width: 36,
@@ -324,7 +324,7 @@ final class TopStatusBar extends ConsumerWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              Text(session.info?.mode == 'remote' ? '远程后端' : '本机 Sidecar'),
+              Text(session.info?.mode == 'remote' ? '远程后端' : '选择模型'),
               const SizedBox(width: 12),
               PopupMenuButton<Route>(
                 enabled: session.providers.isNotEmpty && task != null,
@@ -383,7 +383,7 @@ final class TopStatusBar extends ConsumerWidget {
                   builder: (dialogContext) => AlertDialog(
                     title: Text('文鳐 · 后端诊断（$healthLabel）'),
                     content: SelectableText(
-                      '版本 ${session.health?.appVersion ?? '0.1.0-alpha1'}\n'
+                      '版本 ${session.health?.appVersion ?? '0.1.0-alpha2'}\n'
                       'API ${session.health?.apiVersion ?? '-'}\n'
                       'DB ${session.health?.db ?? '-'}\nTypst ${session.health?.typstAvailable ?? false}\n'
                       '信任域 ${session.trustDomainKey}',

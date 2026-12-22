@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/request_context.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
+import 'package:ai_translator/features/settings/presentation/settings_row.dart';
 import 'package:ai_translator/platform/desktop/desktop_integration.dart';
 import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
@@ -19,141 +20,176 @@ final class UiPreferencesPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('界面与 PDF 偏好', style: Theme.of(context).textTheme.titleLarge),
-        DropdownButtonFormField<String>(
-          value: ui.theme,
-          decoration: const InputDecoration(labelText: '主题'),
-          items: const [
-            DropdownMenuItem(value: 'system', child: Text('跟随系统')),
-            DropdownMenuItem(value: 'light', child: Text('浅色模式')),
-            DropdownMenuItem(value: 'dark', child: Text('深色模式')),
-          ],
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(settings.copyWith(ui: ui.copyWith(theme: v))),
+        const SettingsSectionHeader(title: '界面与 PDF 偏好'),
+        SettingsItemRow(
+          label: '主题',
+          control: DropdownButtonFormField<String>(
+            value: ui.theme,
+            isExpanded: true,
+            decoration: settingsControlDecoration(),
+            items: const [
+              DropdownMenuItem(value: 'system', child: Text('跟随系统')),
+              DropdownMenuItem(value: 'light', child: Text('浅色模式')),
+              DropdownMenuItem(value: 'dark', child: Text('深色模式')),
+            ],
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(settings.copyWith(ui: ui.copyWith(theme: v))),
+          ),
         ),
-        DropdownButtonFormField<String>(
-          value: ui.uiFont,
-          decoration: const InputDecoration(labelText: 'UI 字体'),
-          items: const [
-            DropdownMenuItem(value: 'system', child: Text('跟随系统')),
-            DropdownMenuItem(
-              value: 'Noto Sans CJK SC',
-              child: Text('Noto Sans CJK SC'),
+        SettingsItemRow(
+          label: 'UI 字体',
+          control: DropdownButtonFormField<String>(
+            value: ui.uiFont,
+            isExpanded: true,
+            decoration: settingsControlDecoration(),
+            items: const [
+              DropdownMenuItem(value: 'system', child: Text('跟随系统')),
+              DropdownMenuItem(
+                value: 'Noto Sans CJK SC',
+                child: Text('Noto Sans CJK SC'),
+              ),
+              DropdownMenuItem(
+                value: 'Segoe UI Variable',
+                child: Text('Segoe UI Variable'),
+              ),
+            ],
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(settings.copyWith(ui: ui.copyWith(uiFont: v))),
+          ),
+        ),
+        SettingsItemRow(
+          label: '阅读字体',
+          control: DropdownButtonFormField<String>(
+            value: ui.readingFont,
+            isExpanded: true,
+            decoration: settingsControlDecoration(),
+            items: const [
+              'Noto Serif CJK SC',
+              'Georgia',
+              'DejaVu Serif',
+            ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(settings.copyWith(ui: ui.copyWith(readingFont: v))),
+          ),
+        ),
+        SettingsItemRow(
+          label: '全局缩放 ${ui.scalePercent}%',
+          description: '85–150，与系统 TextScaler 共同生效',
+          control: Slider(
+            min: 85,
+            max: 150,
+            divisions: 65,
+            value: ui.scalePercent.toDouble(),
+            label: '${ui.scalePercent}%',
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(
+                  settings.copyWith(ui: ui.copyWith(scalePercent: v.round())),
+                ),
+          ),
+        ),
+        SettingsItemRow(
+          label: '布局密度',
+          control: DropdownButtonFormField<String>(
+            value: ui.density,
+            isExpanded: true,
+            decoration: settingsControlDecoration(),
+            items: const [
+              DropdownMenuItem(value: 'comfortable', child: Text('舒适')),
+              DropdownMenuItem(value: 'compact', child: Text('紧凑')),
+            ],
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(settings.copyWith(ui: ui.copyWith(density: v))),
+          ),
+        ),
+        SettingsItemRow(
+          label: '文档默认原文-译文双栏',
+          control: Align(
+            alignment: Alignment.centerRight,
+            child: Switch(
+              value: ui.dualPane,
+              onChanged: (v) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .updateDraft(settings.copyWith(ui: ui.copyWith(dualPane: v))),
             ),
-            DropdownMenuItem(
-              value: 'Segoe UI Variable',
-              child: Text('Segoe UI Variable'),
+          ),
+        ),
+        const Divider(height: 28),
+        SettingsItemRow(
+          label: 'PDF 纸张',
+          control: DropdownButtonFormField<String>(
+            value: settings.pdf.paper,
+            isExpanded: true,
+            decoration: settingsControlDecoration(),
+            items: const [
+              DropdownMenuItem(value: 'a4', child: Text('A4')),
+              DropdownMenuItem(value: 'letter', child: Text('Letter')),
+            ],
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(
+                  settings.copyWith(pdf: settings.pdf.copyWith(paper: v)),
+                ),
+          ),
+        ),
+        SettingsItemRow(
+          label: 'PDF 正文字号（pt）：${settings.pdf.fontPt}',
+          control: Slider(
+            min: 8,
+            max: 16,
+            divisions: 16,
+            value: settings.pdf.fontPt,
+            label: '${settings.pdf.fontPt} pt',
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(
+                  settings.copyWith(pdf: settings.pdf.copyWith(fontPt: v)),
+                ),
+          ),
+        ),
+        SettingsItemRow(
+          label: 'PDF 页边距（mm）：${settings.pdf.marginMm}',
+          control: Slider(
+            min: 10,
+            max: 40,
+            divisions: 30,
+            value: settings.pdf.marginMm,
+            label: '${settings.pdf.marginMm} mm',
+            onChanged: (v) => ref
+                .read(settingsControllerProvider.notifier)
+                .updateDraft(
+                  settings.copyWith(pdf: settings.pdf.copyWith(marginMm: v)),
+                ),
+          ),
+        ),
+        SettingsItemRow(
+          label: '导出包含语言标签',
+          control: Align(
+            alignment: Alignment.centerRight,
+            child: Switch(
+              value: settings.includeLanguageTag,
+              onChanged: (v) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .updateDraft(settings.copyWith(includeLanguageTag: v)),
             ),
-          ],
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(settings.copyWith(ui: ui.copyWith(uiFont: v))),
+          ),
         ),
-        DropdownButtonFormField<String>(
-          value: ui.readingFont,
-          decoration: const InputDecoration(labelText: '阅读字体'),
-          items: const [
-            'Noto Serif CJK SC',
-            'Georgia',
-            'DejaVu Serif',
-          ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(settings.copyWith(ui: ui.copyWith(readingFont: v))),
-        ),
-        Text('全局缩放 ${ui.scalePercent}%（85–150，与系统 TextScaler 共同生效）'),
-        Slider(
-          min: 85,
-          max: 150,
-          divisions: 65,
-          value: ui.scalePercent.toDouble(),
-          label: '${ui.scalePercent}%',
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(
-                settings.copyWith(ui: ui.copyWith(scalePercent: v.round())),
-              ),
-        ),
-        DropdownButtonFormField<String>(
-          value: ui.density,
-          decoration: const InputDecoration(labelText: '布局密度'),
-          items: const [
-            DropdownMenuItem(value: 'comfortable', child: Text('舒适')),
-            DropdownMenuItem(value: 'compact', child: Text('紧凑')),
-          ],
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(settings.copyWith(ui: ui.copyWith(density: v))),
-        ),
-        SwitchListTile(
-          value: ui.dualPane,
-          title: const Text('文档默认原文-译文双栏'),
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(settings.copyWith(ui: ui.copyWith(dualPane: v))),
-        ),
-        const Divider(),
-        DropdownButtonFormField<String>(
-          value: settings.pdf.paper,
-          decoration: const InputDecoration(labelText: 'PDF 纸张'),
-          items: const [
-            DropdownMenuItem(value: 'a4', child: Text('A4')),
-            DropdownMenuItem(value: 'letter', child: Text('Letter')),
-          ],
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(
-                settings.copyWith(pdf: settings.pdf.copyWith(paper: v)),
-              ),
-        ),
-        Text(
-          'PDF 正文字号（pt）：${settings.pdf.fontPt}',
-          style: Theme.of(context).textTheme.labelLarge,
-        ),
-        Slider(
-          min: 8,
-          max: 16,
-          divisions: 16,
-          value: settings.pdf.fontPt,
-          label: '${settings.pdf.fontPt} pt',
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(
-                settings.copyWith(pdf: settings.pdf.copyWith(fontPt: v)),
-              ),
-        ),
-        Text(
-          'PDF 页边距（mm）：${settings.pdf.marginMm}',
-          style: Theme.of(context).textTheme.labelLarge,
-        ),
-        Slider(
-          min: 10,
-          max: 40,
-          divisions: 30,
-          value: settings.pdf.marginMm,
-          label: '${settings.pdf.marginMm} mm',
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(
-                settings.copyWith(pdf: settings.pdf.copyWith(marginMm: v)),
-              ),
-        ),
-        SwitchListTile(
-          value: settings.includeLanguageTag,
-          title: const Text('导出包含语言标签'),
-          onChanged: (v) => ref
-              .read(settingsControllerProvider.notifier)
-              .updateDraft(settings.copyWith(includeLanguageTag: v)),
-        ),
-        FilledButton(
-          onPressed: () => ref
-              .read(settingsControllerProvider.notifier)
-              .updateUi(settings.ui)
-              .then(
-                (_) => ref.read(settingsControllerProvider.notifier).save(),
-              ),
-          child: const Text('保存界面与 PDF 偏好'),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton(
+            onPressed: () => ref
+                .read(settingsControllerProvider.notifier)
+                .updateUi(settings.ui)
+                .then(
+                  (_) => ref.read(settingsControllerProvider.notifier).save(),
+                ),
+            child: const Text('保存界面与 PDF 偏好'),
+          ),
         ),
       ],
     );
@@ -198,7 +234,7 @@ final class _RuntimePrivacyPanelState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('运行模式、检测器与隐私', style: Theme.of(context).textTheme.titleLarge),
+          const SettingsSectionHeader(title: '运行模式、检测器与隐私'),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -207,7 +243,9 @@ final class _RuntimePrivacyPanelState
                 children: [
                   Text(
                     session.info?.mode == 'remote' ? '远程后端模式' : '本地 Sidecar 模式',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
+                  const SizedBox(height: 4),
                   Text(
                     '服务状态：${switch (session.health?.status) {
                       'ready' => '正常',
@@ -226,114 +264,155 @@ final class _RuntimePrivacyPanelState
               ),
             ),
           ),
-          TextField(
-            controller: _url,
-            decoration: const InputDecoration(labelText: '远程后端 HTTPS 地址'),
-          ),
-          TextField(
-            controller: _bearer,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: '远程访问 Bearer 令牌（只写，存入系统凭证库）',
+          const SizedBox(height: 8),
+          SettingsItemRow(
+            label: '远程后端 HTTPS 地址',
+            control: TextField(
+              controller: _url,
+              decoration: settingsControlDecoration(hintText: 'https://'),
             ),
           ),
-          FilledButton(
-            onPressed: () async {
-              final uri = Uri.tryParse(_url.text.trim());
-              if (uri == null ||
-                  uri.scheme != 'https' ||
-                  _bearer.text.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('需要 HTTPS URL 与新 Bearer')),
-                );
-                return;
-              }
-              final reference = 'remote:${uri.origin}';
-              await ref
-                  .read(sessionControllerProvider.notifier)
-                  .saveRemoteCredential(reference, _bearer.text);
-              _bearer.clear();
-              await ref
-                  .read(sessionControllerProvider.notifier)
-                  .switchMode(
-                    ClientBootstrap(
-                      mode: BackendModePreference.remote,
-                      remoteUrl: uri.origin,
-                      credentialReference: reference,
+          SettingsItemRow(
+            label: '远程访问 Bearer 令牌',
+            description: '只写，存入系统凭证库',
+            control: TextField(
+              controller: _bearer,
+              obscureText: true,
+              decoration: settingsControlDecoration(hintText: '输入新 Bearer 令牌'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                onPressed: () async {
+                  final uri = Uri.tryParse(_url.text.trim());
+                  if (uri == null ||
+                      uri.scheme != 'https' ||
+                      _bearer.text.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('需要 HTTPS URL 与新 Bearer')),
+                    );
+                    return;
+                  }
+                  final reference = 'remote:${uri.origin}';
+                  await ref
+                      .read(sessionControllerProvider.notifier)
+                      .saveRemoteCredential(reference, _bearer.text);
+                  _bearer.clear();
+                  await ref
+                      .read(sessionControllerProvider.notifier)
+                      .switchMode(
+                        ClientBootstrap(
+                          mode: BackendModePreference.remote,
+                          remoteUrl: uri.origin,
+                          credentialReference: reference,
+                        ),
+                      );
+                },
+                child: const Text('保存凭证并切换远程（清空信任域缓存）'),
+              ),
+              TextButton(
+                onPressed: () => ref
+                    .read(sessionControllerProvider.notifier)
+                    .switchMode(
+                      const ClientBootstrap(mode: BackendModePreference.sidecar),
                     ),
-                  );
-            },
-            child: const Text('保存凭证并切换远程（清空信任域缓存）'),
+                child: const Text('切换本机 Sidecar'),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => ref
-                .read(sessionControllerProvider.notifier)
-                .switchMode(
-                  const ClientBootstrap(mode: BackendModePreference.sidecar),
-                ),
-            child: const Text('切换本机 Sidecar'),
+          const Divider(height: 28),
+          SettingsItemRow(
+            label: '源语言检测器',
+            description: settings.detectorProvider != 'llm_auto'
+                ? '外部检测器启用前需要独立外送同意，显式源语言优先。'
+                : null,
+            control: DropdownButtonFormField<String>(
+              value: settings.detectorProvider,
+              isExpanded: true,
+              decoration: settingsControlDecoration(),
+              items: detectors
+                  .map(
+                    (v) => DropdownMenuItem(
+                      value: v,
+                      child: Text(v == 'llm_auto' ? '由大模型自动判断（默认）' : v),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (v) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .updateDraft(settings.copyWith(detectorProvider: v)),
+            ),
           ),
-          const Divider(),
-          DropdownButtonFormField<String>(
-            value: settings.detectorProvider,
-            decoration: const InputDecoration(labelText: '源语言检测器'),
-            items: detectors
-                .map(
-                  (v) => DropdownMenuItem(
-                    value: v,
-                    child: Text(v == 'llm_auto' ? '由大模型自动判断（默认）' : v),
-                  ),
-                )
-                .toList(),
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(detectorProvider: v)),
+          SettingsItemRow(
+            label: '置信阈值 ${settings.confidenceThreshold.toStringAsFixed(2)}',
+            control: Slider(
+              min: 0,
+              max: 1,
+              value: settings.confidenceThreshold,
+              onChanged: (v) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .updateDraft(settings.copyWith(confidenceThreshold: v)),
+            ),
           ),
-          Text('置信阈值 ${settings.confidenceThreshold.toStringAsFixed(2)}'),
-          Slider(
-            min: 0,
-            max: 1,
-            value: settings.confidenceThreshold,
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(confidenceThreshold: v)),
+          SettingsItemRow(
+            label: '检测超时（毫秒）',
+            control: DropdownButtonFormField<int>(
+              value: settings.detectorTimeoutMs,
+              isExpanded: true,
+              decoration: settingsControlDecoration(),
+              items: const [10, 50, 100, 150, 250, 500]
+                  .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                  .toList(),
+              onChanged: (v) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .updateDraft(settings.copyWith(detectorTimeoutMs: v)),
+            ),
           ),
-          DropdownButtonFormField<int>(
-            value: settings.detectorTimeoutMs,
-            decoration: const InputDecoration(labelText: '检测超时（毫秒）'),
-            items: const [10, 50, 100, 150, 250, 500]
-                .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
-                .toList(),
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(detectorTimeoutMs: v)),
+          SettingsItemRow(
+            label: '历史保留天数（0 禁写）',
+            control: DropdownButtonFormField<int>(
+              value: settings.historyDays,
+              isExpanded: true,
+              decoration: settingsControlDecoration(),
+              items: const [0, 7, 30, 90, 365, 3650]
+                  .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
+                  .toList(),
+              onChanged: (v) => ref
+                  .read(settingsControllerProvider.notifier)
+                  .updateDraft(settings.copyWith(historyDays: v)),
+            ),
           ),
-          if (settings.detectorProvider != 'llm_auto')
-            const Text('外部检测器启用前需要独立外送同意，显式源语言优先。'),
-          DropdownButtonFormField<int>(
-            value: settings.historyDays,
-            decoration: const InputDecoration(labelText: '历史保留天数（0 禁写）'),
-            items: const [0, 7, 30, 90, 365, 3650]
-                .map((v) => DropdownMenuItem(value: v, child: Text('$v')))
-                .toList(),
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(historyDays: v)),
+          SettingsItemRow(
+            label: '尽早清理临时上传副本',
+            description: '不等于删除任务',
+            control: Align(
+              alignment: Alignment.centerRight,
+              child: Switch(
+                value: settings.purgeUpload,
+                onChanged: (v) => ref
+                    .read(settingsControllerProvider.notifier)
+                    .updateDraft(settings.copyWith(purgeUpload: v)),
+              ),
+            ),
           ),
-          SwitchListTile(
-            value: settings.purgeUpload,
-            title: const Text('尽早清理临时上传副本（不等于删除任务）'),
-            onChanged: (v) => ref
-                .read(settingsControllerProvider.notifier)
-                .updateDraft(settings.copyWith(purgeUpload: v)),
-          ),
-          FilledButton(
-            onPressed: ref.read(settingsControllerProvider.notifier).save,
-            child: const Text('保存运行与隐私设置'),
-          ),
-          TextButton(
-            onPressed: () => _deleteHistory(context, ref),
-            child: const Text('清空全部历史记录（需二次确认）'),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                onPressed: ref.read(settingsControllerProvider.notifier).save,
+                child: const Text('保存运行与隐私设置'),
+              ),
+              TextButton(
+                onPressed: () => _deleteHistory(context, ref),
+                child: const Text('清空全部历史记录（需二次确认）'),
+              ),
+            ],
           ),
         ],
       ),

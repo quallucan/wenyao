@@ -7,6 +7,7 @@ import 'package:ai_translator/core/widgets/target_language_picker.dart';
 import 'package:ai_translator/features/dictionary/application/dictionary_controller.dart';
 import 'package:ai_translator/features/glossary/presentation/glossary_picker.dart';
 import 'package:ai_translator/features/text_translation/application/text_translate_controller.dart';
+import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,6 +31,67 @@ final class _TextTranslationPageState
   void initState() {
     super.initState();
     _input = TextEditingController();
+    _focus.onKeyEvent = _handleSourceKeyEvent;
+  }
+
+  KeyEventResult _handleSourceKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isAltPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final composing = _input.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    final hasCtrlOrShift = keyboard.isControlPressed || keyboard.isShiftPressed;
+    final newlineShortcut =
+        ref.read(sessionControllerProvider).textNewlineShortcut;
+    if (newlineShortcut == TextNewlineShortcut.enter) {
+      if (hasCtrlOrShift) {
+        if (event is KeyDownEvent) {
+          _submitFromShortcut();
+        }
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (hasCtrlOrShift) {
+      _insertNewline();
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent) {
+      _submitFromShortcut();
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _submitFromShortcut() {
+    final notifier = ref.read(textTranslateControllerProvider.notifier);
+    if (!ref.read(textTranslateControllerProvider).active) {
+      notifier.submit();
+    }
+  }
+
+  void _insertNewline() {
+    final value = _input.value;
+    final text = value.text;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : text.length;
+    final updated = text.replaceRange(start, end, '\n');
+    _input.value = value.copyWith(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + 1),
+      composing: TextRange.empty,
+    );
+    ref.read(textTranslateControllerProvider.notifier).updateQuery(updated);
   }
 
   @override
@@ -76,6 +138,10 @@ final class _TextTranslationPageState
   void _copyFull() => Clipboard.setData(
     ClipboardData(text: ref.read(textTranslateControllerProvider).copyFull),
   );
+  void _clearAll() {
+    _input.clear();
+    ref.read(textTranslateControllerProvider.notifier).clear();
+  }
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(textTranslateControllerProvider);
@@ -134,7 +200,11 @@ final class _TextTranslationPageState
                     ? ref.read(textTranslateControllerProvider.notifier).cancel
                     : ref.read(textTranslateControllerProvider.notifier).submit,
                 icon: Icon(state.active ? Icons.close : Icons.play_arrow),
-                label: Text(state.active ? '取消' : '翻译 Ctrl+Enter'),
+                label: Text(
+                  state.active
+                      ? '取消'
+                      : '翻译 ${session.textNewlineShortcut.submitShortcutLabel}',
+                ),
               ),
             ],
           ),
@@ -172,10 +242,18 @@ final class _TextTranslationPageState
                           input: _input,
                           focus: _focus,
                           count: state.query.runes.length,
+                          onClear: _clearAll,
                         ),
                       ),
                       const SizedBox(height: 16),
-                      SizedBox(height: 460, child: _OutputPane(state: state)),
+                      SizedBox(
+                        height: 460,
+                        child: _OutputPane(
+                          state: state,
+                          onCopyBody: _copyBody,
+                          onCopyFull: _copyFull,
+                        ),
+                      ),
                     ],
                   ),
                 );
@@ -191,6 +269,7 @@ final class _TextTranslationPageState
                         input: _input,
                         focus: _focus,
                         count: state.query.runes.length,
+                        onClear: _clearAll,
                       ),
                     ),
                   ),
@@ -211,59 +290,16 @@ final class _TextTranslationPageState
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
-                      child: _OutputPane(state: state),
+                      child: _OutputPane(
+                        state: state,
+                        onCopyBody: _copyBody,
+                        onCopyFull: _copyFull,
+                      ),
                     ),
                   ),
                 ],
               );
             },
-          ),
-        ),
-        Material(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  TextButton.icon(
-                    onPressed: _copyBody,
-                    icon: const Icon(Icons.content_copy),
-                    label: const Text('复制纯正文'),
-                  ),
-                  TextButton.icon(
-                    onPressed: _copyFull,
-                    icon: const Icon(Icons.copy_all),
-                    label: const Text('复制完整输出'),
-                  ),
-                  TextButton(
-                    onPressed: ref
-                        .read(textTranslateControllerProvider.notifier)
-                        .submit,
-                    child: const Text('换模重译'),
-                  ),
-                  TextButton(
-                    onPressed: state.historyId == null
-                        ? null
-                        : () => ref
-                              .read(textTranslateControllerProvider.notifier)
-                              .pin(!state.isPinned),
-                    child: Icon(
-                      state.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      _input.clear();
-                      ref
-                          .read(textTranslateControllerProvider.notifier)
-                          .clear();
-                    },
-                    child: const Text('清空 / 重试'),
-                  ),
-                ],
-              ),
-            ),
           ),
         ),
       ],
@@ -276,10 +312,12 @@ final class _SourcePane extends ConsumerWidget {
     required this.input,
     required this.focus,
     required this.count,
+    required this.onClear,
   });
   final TextEditingController input;
   final FocusNode focus;
   final int count;
+  final VoidCallback onClear;
   @override
   Widget build(BuildContext context, WidgetRef ref) => Card(
     child: Padding(
@@ -287,9 +325,22 @@ final class _SourcePane extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '原文 · $count / 100000',
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '原文 · $count / 100000',
+                  style: Theme.of(context).textTheme.titleMedium,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('text-clear'),
+                onPressed: onClear,
+                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                label: const Text('清空'),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Expanded(
@@ -316,8 +367,14 @@ final class _SourcePane extends ConsumerWidget {
 }
 
 final class _OutputPane extends StatelessWidget {
-  const _OutputPane({required this.state});
+  const _OutputPane({
+    required this.state,
+    required this.onCopyBody,
+    required this.onCopyFull,
+  });
   final TextTranslationState state;
+  final VoidCallback onCopyBody;
+  final VoidCallback onCopyFull;
   @override
   Widget build(BuildContext context) {
     final full = state.copyFull;
@@ -363,6 +420,29 @@ final class _OutputPane extends StatelessWidget {
                       ),
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.end,
+                children: [
+                  TextButton.icon(
+                    key: const Key('text-copy-body'),
+                    onPressed: full.isEmpty ? null : onCopyBody,
+                    icon: const Icon(Icons.content_copy, size: 18),
+                    label: const Text('复制纯正文'),
+                  ),
+                  TextButton.icon(
+                    key: const Key('text-copy-full'),
+                    onPressed: full.isEmpty ? null : onCopyFull,
+                    icon: const Icon(Icons.copy_all, size: 18),
+                    label: const Text('复制完整输出'),
+                  ),
+                ],
               ),
             ),
           ],

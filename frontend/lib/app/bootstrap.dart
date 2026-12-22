@@ -63,7 +63,7 @@ final class _StartupView extends StatelessWidget {
             Text('文鳐', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 4),
             Text(
-              '0.1.0-alpha1',
+              '0.1.0-alpha2',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 20),
