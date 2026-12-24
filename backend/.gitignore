@@ -1,5 +1,9 @@
 __pycache__/
 /tools/typst*
+/tools/llama/
+/build/
+/models/
+*.gguf
 /assets/fonts/*.ttf
 /assets/fonts/*.otf
 /assets/packages/

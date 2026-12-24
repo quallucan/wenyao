@@ -54,3 +54,11 @@ backend/*.sqlite*
 # Test outputs & coverage
 coverage/
 test-results/
+
+# Local GGUF models & cached llama.cpp runtimes (never commit weights or binaries)
+*.gguf
+/models/
+/tests/models/
+/backend/models/
+/backend/tools/llama/
+/backend/build/
