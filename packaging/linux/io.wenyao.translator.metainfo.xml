@@ -18,6 +18,11 @@
     <binary>wenyao</binary>
   </provides>
   <releases>
+    <release version="0.1.0-alpha3" date="2026-12-25">
+      <description>
+        <p>Local GGUF engine release (0.1.0-alpha3): built-in llama.cpp offline GGUF inference supporting CPU and GPU (Vulkan Standard / NVIDIA CUDA 12 installers), GGUF metadata inspection and VRAM estimation, high-contrast dropdown/popup menus in Light and Dark themes, and first-call API key reliability fixes.</p>
+      </description>
+    </release>
     <release version="0.1.0-alpha2" date="2026-12-22">
       <description>
         <p>UX refinement release (0.1.0-alpha2): clearer favorite/time-range history filtering and safe batch cleanup, cleaner text-translation button placement with Enter vs Ctrl/Shift+Enter newline/submit switching, 3-section translation settings with larger left-label/right-control rows, and top-bar polish.</p>

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.1.0-alpha2)"
+        description: "Release version (e.g. 0.1.0-alpha3)"
         required: true
-        default: "0.1.0-alpha2"
+        default: "0.1.0-alpha3"
 
 permissions:
   contents: write
@@ -53,8 +53,8 @@ jobs:
         working-directory: backend
         run: |
           uv sync --locked
-          uv run python packaging/fetch_export_tools.py
-          uv run python packaging/build_sidecar.py
+          uv run python packaging/fetch_export_tools.py --llama-variant standard
+          uv run python packaging/build_sidecar.py --llama-variant standard
 
       - name: Build Flutter Windows Release
         working-directory: frontend
@@ -62,11 +62,12 @@ jobs:
           flutter pub get
           flutter build windows --release
 
-      - name: Assemble Windows Portable ZIP & Inno Setup Installer
+      - name: Assemble Windows Standard & CUDA Installers (Inno Setup)
         shell: pwsh
         run: |
           uv run --directory backend python ../packaging/windows/build_windows.py `
             --version "${{ needs.meta.outputs.version }}" `
+            --edition all `
             --output-dir "${{ github.workspace }}/dist/release/${{ needs.meta.outputs.version }}"
 
       - uses: actions/upload-artifact@v4
@@ -74,8 +75,8 @@ jobs:
           name: release-windows
           if-no-files-found: error
           path: |
-            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-portable.zip
             dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-setup.exe
+            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-cuda-setup.exe
 
   build-linux:
     needs: meta
@@ -101,8 +102,8 @@ jobs:
         working-directory: backend
         run: |
           uv sync --locked
-          uv run python packaging/fetch_export_tools.py
-          uv run python packaging/build_sidecar.py
+          uv run python packaging/fetch_export_tools.py --llama-variant standard
+          uv run python packaging/build_sidecar.py --llama-variant standard
 
       - name: Build Flutter Linux Release
         working-directory: frontend
@@ -110,11 +111,10 @@ jobs:
           flutter pub get
           flutter build linux --release
 
-      - name: Build Debian/Ubuntu .deb & Linux AppImage
+      - name: Build Debian/Ubuntu Standard & CUDA .deb Installers
         run: |
-          chmod +x packaging/linux/build_deb.sh packaging/linux/build_appimage.sh packaging/linux/AppRun
-          ./packaging/linux/build_deb.sh "${{ needs.meta.outputs.version }}"
-          ./packaging/linux/build_appimage.sh "${{ needs.meta.outputs.version }}"
+          chmod +x packaging/linux/build_deb.sh
+          ./packaging/linux/build_deb.sh "${{ needs.meta.outputs.version }}" all
 
       - uses: actions/upload-artifact@v4
         with:
@@ -122,7 +122,7 @@ jobs:
           if-no-files-found: error
           path: |
             dist/release/${{ needs.meta.outputs.version }}/wenyao_*_amd64.deb
-            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-x86_64.AppImage
+            dist/release/${{ needs.meta.outputs.version }}/wenyao-cuda_*_amd64.deb
 
   publish:
     needs: [meta, build-windows, build-linux]
@@ -149,11 +149,11 @@ jobs:
           Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
           print(body)
           PY
-      - name: Verify all 4 release packages & generate SHA256SUMS.txt
+      - name: Verify all 4 installer packages & generate SHA256SUMS.txt
         working-directory: release-assets
         run: |
           ls -lh
-          sha256sum *.zip *.exe *.deb *.AppImage > ../SHA256SUMS.txt
+          sha256sum *.exe *.deb > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt .
           cat SHA256SUMS.txt
           test "$(wc -l < SHA256SUMS.txt)" -eq 4

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0--alpha1-blue" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0--alpha3-blue" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64-informational" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
 </p>
@@ -19,7 +19,7 @@
 
 ## 产品简介
 
-**文鳐（Wenyao）** 取意自《山海经》中振翼飞行的灵鱼，是一款**完全由大语言模型（LLM）驱动**的跨平台科研翻译与类词典桌面软件。应用提供类似传统词典与学术阅读器的高效交互体验，但**不依赖任何离线/在线传统词典库**——全部单词释义、段落翻译与整篇科研文献翻译均由用户自主配置的大语言模型直接完成，默认遵循**物理学与人工智能科研学术标准**。
+**文鳐（Wenyao）** 取意自《山海经》中振翼飞行的灵鱼，是一款**完全由大语言模型（LLM）驱动**的跨平台科研翻译与类词典桌面软件。应用提供类似传统词典与学术阅读器的高效交互体验，但**不依赖任何离线/在线传统词典库**——全部单词释义、段落翻译与整篇科研文献翻译均由用户自主配置的云端或本地大语言模型直接完成，默认遵循**物理学与人工智能科研学术标准**。
 
 ### 核心特性
 
@@ -31,24 +31,81 @@
   - **独立图注分离与原 PDF 同步对照**：自动识别并独立翻译 `Fig. N` / `Table N` 图注，软件内左侧渲染原 PDF 高清页面、右侧 1:2 上下滚动展示本页图注卡片与正文译文，跨页段落双页同步提示；
   - **连贯学术文档导出**：一键导出 **Markdown (`.md`)** 与内置 **Typst + MiTeX** 排版的 **PDF (`.pdf`)**，导出稿自动合并跨页正文、规整续编号参考文献，并将全部图注统一收纳至正文与参考文献之后的「图表说明」章节；
   - 支持断点续传、暂停/恢复、异常单块重译、上下文超限自动二分与标准模式回退。
+- **内置本地 GGUF 模型引擎（Offline `llama.cpp` Runtime）**：
+  - 内置经过 SHA-256 校验的 `llama.cpp` 本地推理引擎，用户直接导入本地 `.gguf` 模型文件即可完全离线运行词典、文本与文档翻译，无需额外安装 Ollama / LM Studio；
+  - 支持 **CPU / GPU（Vulkan / NVIDIA CUDA 12）** 自由切换与��显卡选择，导入前自动零加载解析 GGUF 元数据并估算显存/内存需求，支持按需显式加载、手动卸载及空闲自动释放显存。
 - **多提供商与隐私安全（Settings & Security）**：
-  - 支持 OpenAI-Compatible、Anthropic、Gemini、DeepSeek、Kimi、Mistral OCR、MinerU OCR 及本地模型（Ollama / vLLM / llama.cpp），支持自动探测提供商返回的模型上下文长度；
+  - 支持 OpenAI-Compatible、Anthropic、Gemini、DeepSeek、Kimi、Mistral OCR、MinerU OCR、本地 GGUF 引擎（`llama_cpp_local`）及外部本地服务（Ollama / vLLM），支持自动探测提供商返回的模型上下文长度；
   - **API Key 仅存入系统安全凭据库**（Windows Credential Manager / Linux Secret Service），不落盘明文，日志自动脱敏，支持远程后端与数据去向隐私标识。
 
 ---
 
-## 下载与安装（`0.1.0-alpha2`）
+## 下载与安装（`0.1.0-alpha3`）
 
-当前公测版本提供 4 种发行形态（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：
+自 `0.1.0-alpha3` 起，正式面向 **安装版** 发布（不再提供便携版 / AppImage），每个桌面平台均提供 **标准安装版（CPU + Vulkan 通用加速）** 与 **CUDA 安装版（CPU + NVIDIA CUDA 12 加速）** 两种发行包（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：
 
-| 平台 | 发行包 | 使用方式 |
-| --- | --- | --- |
-| **Windows x64 便携版** | `Wenyao-0.1.0-alpha2-win64-portable.zip` | 解压至任意可写本地目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
-| **Windows x64 安装版** | `Wenyao-0.1.0-alpha2-win64-setup.exe` | 双击安装向导，自动创建开始菜单与可选桌面快捷方式，数据保存于 `%APPDATA%\AITranslator` |
-| **Debian / Ubuntu 安装版** | `wenyao_0.1.0-alpha2_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-alpha2_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
-| **Linux 通用免安装版** | `Wenyao-0.1.0-alpha2-x86_64.AppImage` | 执行 `chmod +x Wenyao-0.1.0-alpha2-x86_64.AppImage && ./Wenyao-0.1.0-alpha2-x86_64.AppImage` |
+| 平台 | 版本形态 | 发行包 | 适用设备与安装方式 |
+| --- | --- | --- | --- |
+| **Windows x64** | **标准安装版**（CPU + Vulkan） | `Wenyao-0.1.0-alpha3-win64-setup.exe` | 适用无独显、Intel/AMD 显卡、核显轻薄本或仅使用云端 API 的用户；双击安装向导即可（体积紧凑，支持原地升级） |
+| **Windows x64** | **CUDA 安装版**（CPU + CUDA 12.4） | `Wenyao-0.1.0-alpha3-win64-cuda-setup.exe` | 推荐拥有 NVIDIA 独显且希望本地运行 GGUF 模型的用户；内置 CUDA 12.4 运行库，双击安装向导即可（可与标准版无缝覆盖升级） |
+| **Debian / Ubuntu x64** | **标准安装版**（CPU + Vulkan） | `wenyao_0.1.0-alpha3_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-alpha3_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
+| **Debian / Ubuntu x64** | **CUDA 安装版**（CPU + CUDA 12.8） | `wenyao-cuda_0.1.0-alpha3_amd64.deb` | 适用 NVIDIA Linux 显卡用户；执行 `sudo apt install ./wenyao-cuda_0.1.0-alpha3_amd64.deb`（声明 `Provides/Replaces: wenyao`，可自动替换标准版） |
 
-> **安全说明**：API Key 始终托管于操作系统凭据库（Windows 凭据管理器 / Linux `gnome-keyring` 或 `kwallet` Secret Service），切换设备时需重新输入。
+> **安全说明**：API Key 始终托管于操作系统凭据库（Windows 凭据管理器 / Linux `gnome-keyring` 或 `kwallet` Secret Service），切换设备时需重新输入。本地 `.gguf` 模型文件由用户自行存放在本机任意目录，不会随配置导出或上传。
+
+---
+
+## 本地离线模型（GGUF / llama.cpp）使用指南与模型推荐
+
+### 1. 快速上手
+
+1. **选择安装包**：仅用云端模型、CPU 或 Intel/AMD GPU 请选 **标准安装版**；拥有 NVIDIA 独显并打算跑本地模型请选 **CUDA 安装版**。
+2. **获取 GGUF 模型**：从下方推荐的官方 HuggingFace 仓库下载 `.gguf` 权重文件至本地磁盘（建议使用纯英文/无特殊符号路径，如 `D:\Models\Qwen3-8B-Q4_K_M.gguf`）。
+3. **导入与配置**：
+   - 打开「设置 → 模型提供商 → 添加提供商」，适配器类型选择 **「本地 GGUF 模型（llama.cpp）」**；
+   - 点击选择文件或直接拖拽 `.gguf` 文件进入配置对话框，应用会毫秒级读取 GGUF 元数据（架构、量化精度、层数、训练上下文长度、思考模式支持）并自动估算显存占用与推荐运行设备；
+   - 按需选择 **运行设备（自动 / 仅 CPU / 指定 GPU）**、上下文长度（默认 4096–8192）与空闲自动卸载时间（默认 15 分钟），保存后点击「测试连接」或直接前往词典/文本/文档页使用。
+4. **显存与电源提示**：
+   - 笔记本电脑在插电「高性能 / 均衡」电源模式下 GPU 加速效果最佳；若处于省电/电池模式导致独显锁频，可在设置中临时切回 **仅 CPU** 或选择集成显卡。
+   - 翻译完成后可在提供商卡片点击 **「卸载模型」** 立即释放显存与内存，或等待空闲超时自动卸载。
+
+### 2. 推荐本地模型与官方 HuggingFace 下载地址
+
+以下重点推荐针对中英学术翻译与指令遵循表现优秀的 **通义千问 Qwen 最新系列（Qwen3.5 / Qwen3）** 与 **面壁智能 MiniCPM 5 系列**（均支持混合思考模式，文鳐已自动适配其思考开关与 `<think>` 标签隔离）：
+
+#### 面壁智能 MiniCPM 5 系列（OpenBMB 官方 GGUF）
+
+| 模型 | 参数与特点 | 推荐量化与硬件要求 | 官方 HuggingFace 地址 |
+| --- | --- | --- | --- |
+| **MiniCPM5-1B** | 极速超轻量，启动快，适合纯 CPU 轻薄本尝鲜与基础句段翻译 | `Q4_K_M`（~0.8 GB）或 `Q8_0`（~1.3 GB）；4 GB 内存即可纯 CPU 运行 | [openbmb/MiniCPM5-1B-GGUF](https://huggingface.co/openbmb/MiniCPM5-1B-GGUF) |
+| **MiniCPM5-2B** | 轻量主力，支持 128K 上下文与混合思考，离线文档/段落翻译流畅 | `Q4_K_M`（~1.6 GB）/ `Q8_0`（~2.7 GB）/ `F16`（~4.7 GB）；4–6 GB 显存或 8 GB+ 内存 | [openbmb/MiniCPM5-2B-GGUF](https://huggingface.co/openbmb/MiniCPM5-2B-GGUF) |
+| **MiniCPM5-15B-A2.5B** | **科研推荐（MoE 稀疏激活）**：总参 15B、单 token 仅激活 2.5B，兼具大模型学术精度与小模型生成速度 | `Q4_K_M`（~9.5 GB）；12 GB+ 显存或 24–32 GB 内存（CPU/混合卸载同样流畅） | [openbmb/MiniCPM5-15B-A2.5B-GGUF](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-GGUF) |
+
+#### 通义千问 Qwen3.5 最新系列（官方权重主页 + 社区 GGUF 量化）
+
+> 注：Qwen 官方仓库目前发布 Qwen3.5 原生权重，若需开箱即用的 `.gguf` 文件可直接从下方标注的 `unsloth` GGUF 转换仓库下载（与 `llama.cpp` 完全兼容）。
+
+| 模型 | 参数与特点 | 推荐量化与硬件要求 | 官方权重主页 & GGUF 下载 |
+| --- | --- | --- | --- |
+| **Qwen3.5-4B** | Qwen 最新代轻量级模型，指令遵循与严格词典格式稳定性优于 2B 级别 | `Q4_K_M`（~2.7 GB）/ `Q8_0`（~4.5 GB）；6 GB 显存或 16 GB 内存 | 官方主页：[Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B)<br/>GGUF 下载：[unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) |
+| **Qwen3.5-9B** | **8 GB 显存科研主力推荐**：物理/AI 学术术语、公式保护与词典格式遵循极佳 | `Q4_K_M`（~5.6 GB）；8 GB 显存（RTX 4060/3060 等）满层卸载 | 官方主页：[Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B)<br/>GGUF 下载：[unsloth/Qwen3.5-9B-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) |
+| **Qwen3.5-35B-A3B** | **旗舰级 MoE 学术翻译**：总参 35B / 仅激活 3B，长文献连贯度接近云端大模型 | `Q4_K_M`（~21 GB）；24 GB 显存或 32–48 GB 内存混合卸载 | 官方主页：[Qwen/Qwen3.5-35B-A3B](https://huggingface.co/Qwen/Qwen3.5-35B-A3B)<br/>GGUF 下载：[unsloth/Qwen3.5-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF) |
+
+#### 通义千问 Qwen3 系列（Qwen 官方直出 GGUF）
+
+| 模型 | 参数与特点 | 推荐量化与硬件要求 | 官方 HuggingFace 地址 |
+| --- | --- | --- | --- |
+| **Qwen3-4B** | 官方直出轻量级 GGUF，适合 6 GB 显存笔记本或纯 CPU 办公机 | `Q4_K_M`（~2.5 GB）/ `Q8_0`（~4.3 GB）；4–6 GB 显存或 16 GB 内存 | [Qwen/Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF) |
+| **Qwen3-8B** | **经典 8 GB 显存全能主力**，中英及多语种学术翻译质量与速度均衡 | `Q4_K_M`（~5.0 GB）/ `Q8_0`（~8.7 GB）；8 GB 显存推荐 `Q4_K_M` | [Qwen/Qwen3-8B-GGUF](https://huggingface.co/Qwen/Qwen3-8B-GGUF) |
+| **Qwen3-14B** | 高精度科研文献翻译与严格 A1/A2 词典释义 | `Q4_K_M`（~9.0 GB）；12–16 GB 显存 | [Qwen/Qwen3-14B-GGUF](https://huggingface.co/Qwen/Qwen3-14B-GGUF) |
+| **Qwen3-30B-A3B** | 官方直出 MoE（总参 30B / 激活 3B），高吞吐高质量 | `Q4_K_M`（~18.5 GB）；24 GB 显存或 32 GB+ 内存 | [Qwen/Qwen3-30B-A3B-GGUF](https://huggingface.co/Qwen/Qwen3-30B-A3B-GGUF) |
+
+### 3. 量化精度选型建议
+
+- **`Q4_K_M`（首选默认）**：体积仅为 `F16` 的约 1/3，翻译质量几乎无损，最适合 6–12 GB 显存笔记本和台式机；
+- **`Q6_K` / `Q8_0`（显存充裕优选）**：当显存余量充足（如 16 GB+ 显存跑 8B/9B 模型）时优先选用，细节与生僻物理术语更稳；
+- **`F16` / `BF16`**：无损原始精度，但占用显存约 `2 GB / 10 亿参数`（如 2B F16 约 4.7 GB），仅在显存充裕或做精度对照时推荐；
+- **学术严格格式建议**：2B 以下超小模型适合快速离线文档/段落翻译，但偶尔会偏离严格的 A1/A2 词典排版格式；若重视严格词典输出与复杂公式长论文翻译，优先选用 **4B–14B 稠密模型** 或 **MiniCPM5-15B-A2.5B / Qwen3.5-35B-A3B MoE 模型**。
 
 ---
 
@@ -57,12 +114,12 @@
 ```text
 wenyao/
 ├── frontend/              # Flutter Desktop 前端（Windows & Linux, Riverpod + GoRouter）
-├── backend/               # FastAPI + SQLAlchemy (SQLite) + PyMuPDF + Typst/MiTeX 本地 Sidecar 后端
-├── shared/                # 跨端共享契约：openapi.yaml（38 端点）、languages.json（138 语种）
-├── packaging/             # 四端发布打包脚本与图标资源（Windows Inno Setup / Portable, Linux .deb / AppImage）
+├── backend/               # FastAPI + SQLAlchemy (SQLite) + PyMuPDF + Typst/MiTeX + llama.cpp Sidecar 后端
+├── shared/                # 跨端共享契约：openapi.yaml（42 端点）、languages.json（138 语种）
+├── packaging/             # 双形态安装版打包脚本与图标资源（Windows Standard/CUDA Setup, Linux Standard/CUDA .deb）
 ├── docs/design/           # 总体规划、后端设计与前端架构设计文档
 ├── tests/                 # 端到端验证与本地实测脚本
-└── .github/workflows/     # Windows & Ubuntu 24.04 自动 CI 测试与四端 Release 发布流
+└── .github/workflows/     # Windows & Ubuntu 24.04 自动 CI 测试与四安装包 Release 发布流
 ```
 
 ---
@@ -73,6 +130,7 @@ wenyao/
 
 - **后端**：Python `>= 3.12`、[uv](https://docs.astral.sh/uv/)
 - **前端**：Flutter Desktop SDK（启用 `windows` / `linux` 桌面支持）
+- **Windows 打包额外依赖**：Inno Setup 6 (`ISCC.exe`)
 - **Linux 额外依赖（Debian / Ubuntu）**：
   ```bash
   sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libblkid-dev libsecret-1-dev libsecret-tools dpkg-dev
@@ -85,7 +143,7 @@ wenyao/
 cd backend
 uv sync --locked
 uv run ruff check .
-uv run python packaging/fetch_export_tools.py   # 首次拉取 Typst、MiTeX 与学术字体
+uv run python packaging/fetch_export_tools.py --llama-variant standard   # 首次拉取 Typst、MiTeX、学术字体与 llama.cpp 运行时
 uv run pytest -q
 
 # 前端代码检查与测试
@@ -95,22 +153,20 @@ flutter analyze
 flutter test
 ```
 
-### 本地打包四端发行版
+### 本地打包双版本安装程序（Standard & CUDA）
 
 ```bash
 # 1. 构建冻结版后端（Windows 或 Linux 均支持）
 cd backend
-uv run python packaging/build_sidecar.py
+uv run python packaging/build_sidecar.py --llama-variant standard
 
-# 2a. Windows：构建 Flutter Release + 便携版 ZIP + 安装版 Setup EXE（需 Inno Setup 6）
+# 2a. Windows：构建 Flutter Release + 标准安装版 / CUDA 安装版 Setup EXE（需 Inno Setup 6）
 cd ../frontend && flutter build windows --release
-cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-alpha2
+cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-alpha3 --edition all
 
-# 2b. Linux：构建 Flutter Release + Debian .deb + AppImage
+# 2b. Linux：构建 Flutter Release + 标准安装版 / CUDA 安装版 .deb
 cd ../frontend && flutter build linux --release
-cd ..
-./packaging/linux/build_deb.sh 0.1.0-alpha2
-./packaging/linux/build_appimage.sh 0.1.0-alpha2
+cd .. && ./packaging/linux/build_deb.sh 0.1.0-alpha3 all
 ```
 
 ---
