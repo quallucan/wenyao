@@ -3,6 +3,7 @@ export 'error_dtos.dart';
 export 'glossary_dtos.dart';
 export 'history_dtos.dart';
 export 'json_utils.dart';
+export 'local_runtime_dtos.dart';
 export 'pdf_parser_mode.dart';
 export 'provider_dtos.dart';
 export 'settings_dtos.dart';

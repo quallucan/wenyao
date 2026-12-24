@@ -167,21 +167,31 @@ final class ProvidersEditState {
     this.error,
     this.diagnosticsByProvider = const {},
     this.modelsByProvider = const {},
+    this.localRuntime,
+    this.localBusy = false,
   });
   final EditStatus status;
   final String? error;
   final Map<String, DiagnosticResponse> diagnosticsByProvider;
   final Map<String, ModelsResponse> modelsByProvider;
+  final LocalRuntimeStatus? localRuntime;
+  final bool localBusy;
   ProvidersEditState copyWith({
     EditStatus? status,
     String? error,
     Map<String, DiagnosticResponse>? diagnosticsByProvider,
     Map<String, ModelsResponse>? modelsByProvider,
+    Object? localRuntime = undefined,
+    bool? localBusy,
   }) => ProvidersEditState(
     status: status ?? this.status,
     error: error,
     diagnosticsByProvider: diagnosticsByProvider ?? this.diagnosticsByProvider,
     modelsByProvider: modelsByProvider ?? this.modelsByProvider,
+    localRuntime: localRuntime == undefined
+        ? this.localRuntime
+        : localRuntime as LocalRuntimeStatus?,
+    localBusy: localBusy ?? this.localBusy,
   );
 }
 
@@ -317,6 +327,60 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
     } on ApiException catch (error) {
       state = state.copyWith(status: EditStatus.error, error: error.message);
       rethrow;
+    }
+  }
+
+  Future<LocalRuntimeStatus?> refreshLocalRuntime() async {
+    try {
+      final runtime = await _client.localRuntimeStatus();
+      state = state.copyWith(localRuntime: runtime);
+      return runtime;
+    } catch (error) {
+      state = state.copyWith(error: _friendlyError(error));
+      return null;
+    }
+  }
+
+  Future<GgufInspectResponse?> inspectGguf(String modelPath) async {
+    state = state.copyWith(localBusy: true);
+    try {
+      return await _client.inspectGguf(modelPath);
+    } catch (error) {
+      state = state.copyWith(error: _friendlyError(error));
+      return null;
+    } finally {
+      state = state.copyWith(localBusy: false, error: state.error);
+    }
+  }
+
+  Future<LocalRuntimeStatus?> loadLocalProvider(ProviderDto provider) async {
+    state = state.copyWith(localBusy: true);
+    try {
+      final runtime = await _client.loadLocalModel(
+        provider.providerId,
+        modelId: provider.models.isEmpty ? null : provider.models.first.modelId,
+      );
+      state = state.copyWith(localRuntime: runtime);
+      return runtime;
+    } catch (error) {
+      state = state.copyWith(error: _friendlyError(error));
+      return null;
+    } finally {
+      state = state.copyWith(localBusy: false, error: state.error);
+    }
+  }
+
+  Future<LocalRuntimeStatus?> unloadLocalRuntime() async {
+    state = state.copyWith(localBusy: true);
+    try {
+      final runtime = await _client.unloadLocalModel();
+      state = state.copyWith(localRuntime: runtime);
+      return runtime;
+    } catch (error) {
+      state = state.copyWith(error: _friendlyError(error));
+      return null;
+    } finally {
+      state = state.copyWith(localBusy: false, error: state.error);
     }
   }
 }

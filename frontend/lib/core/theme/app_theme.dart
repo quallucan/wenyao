@@ -131,10 +131,21 @@ abstract final class AppTheme {
       outlineVariant: tokens.divider,
       scrim: tokens.scrim,
     );
+    final menuShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+      side: BorderSide(color: tokens.menuBorder, width: 1.2),
+    );
+    final menuStyle = MenuStyle(
+      backgroundColor: WidgetStatePropertyAll(tokens.menuSurface),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(8),
+      shadowColor: WidgetStatePropertyAll(tokens.scrim),
+      shape: WidgetStatePropertyAll(menuShape),
+    );
     return base.copyWith(
       colorScheme: scheme,
       scaffoldBackgroundColor: tokens.canvas,
-      canvasColor: tokens.canvas,
+      canvasColor: tokens.menuSurface,
       dividerColor: tokens.divider,
       focusColor: tokens.focusRing,
       hoverColor: tokens.hover,
@@ -143,6 +154,27 @@ abstract final class AppTheme {
       textSelectionTheme: TextSelectionThemeData(
         selectionColor: tokens.selection,
         cursorColor: tokens.accentPrimary,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: tokens.menuSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: tokens.scrim,
+        shape: menuShape,
+      ),
+      menuTheme: MenuThemeData(style: menuStyle),
+      dropdownMenuTheme: DropdownMenuThemeData(menuStyle: menuStyle),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: tokens.subtle,
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: tokens.borderStrong),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: tokens.focusRing, width: 1.6),
+        ),
       ),
       extensions: <ThemeExtension<dynamic>>[
         tokens,
