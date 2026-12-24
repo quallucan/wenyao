@@ -7,7 +7,7 @@ import subprocess
 from contextlib import asynccontextmanager, suppress
 
 
-def job_object(proc):
+def job_object(proc, *, memory_limit=1536 << 20):
     from uuid import uuid4
 
     import win32api
@@ -16,10 +16,10 @@ def job_object(proc):
 
     handle = job.CreateJobObject(None, str(uuid4()))
     info = job.QueryInformationJobObject(handle, job.JobObjectExtendedLimitInformation)
-    info["BasicLimitInformation"]["LimitFlags"] |= (
-        job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
-    )
-    info["ProcessMemoryLimit"] = 1536 << 20
+    info["BasicLimitInformation"]["LimitFlags"] |= job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if memory_limit is not None:
+        info["BasicLimitInformation"]["LimitFlags"] |= job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+        info["ProcessMemoryLimit"] = memory_limit
     job.SetInformationJobObject(handle, job.JobObjectExtendedLimitInformation, info)
     process = win32api.OpenProcess(
         win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, proc.pid

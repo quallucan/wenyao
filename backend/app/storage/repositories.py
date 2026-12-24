@@ -62,7 +62,11 @@ class CleanupRepository(Repository):
 
 class ProviderRepository(Repository):
     async def all(self):
-        providers = await self.rows("SELECT * FROM providers ORDER BY created_at DESC,id DESC")
+        providers = await self.rows(
+            """SELECT p.*, c.config_json FROM providers p
+            LEFT JOIN local_provider_configs c ON c.provider_id=p.id
+            ORDER BY p.created_at DESC,p.id DESC"""
+        )
         profiles = {}
         for model in await self.rows("SELECT * FROM model_profiles ORDER BY rowid"):
             model.pop("id")
@@ -74,6 +78,8 @@ class ProviderRepository(Repository):
         for row in providers:
             uid = row.pop("id")
             row.pop("updated_at")
+            config = row.pop("config_json")
+            row["local_engine"] = json.loads(config) if config is not None else None
             proxy = {"mode": row.pop("proxy_mode"), "url": row.pop("proxy_url")}
             result[uid] = dict(
                 row,
@@ -106,6 +112,16 @@ class ProviderRepository(Repository):
                 now,
             ),
         )
+        # Bundles omit machine-local paths; importing one must not clear an
+        # existing local engine, or attach it to a different adapter.
+        if provider.adapter_type != "llama_cpp_local":
+            await self.execute("DELETE FROM local_provider_configs WHERE provider_id=?", (uid,))
+        elif config := getattr(provider, "local_engine", None):
+            await self.execute(
+                """INSERT INTO local_provider_configs VALUES(?,?)
+                ON CONFLICT(provider_id) DO UPDATE SET config_json=excluded.config_json""",
+                (uid, config.model_dump_json()),
+            )
         await self.execute("DELETE FROM model_profiles WHERE provider_id=?", (uid,))
         if provider.models:
             await self.execute(

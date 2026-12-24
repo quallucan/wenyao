@@ -105,8 +105,19 @@ class OpenAICompatibleAdapter(BaseLLMAdapter):
         if "stream_options" in payload and "stream_options" in diagnostic:
             self.lease.no_usage.add(model_id)
             return "stream_options"
+        extra_field = any(
+            phrase in diagnostic
+            for phrase in (
+                "extra inputs are not permitted",
+                "extra_forbidden",
+                "unrecognized request argument",
+                "unknown parameter",
+                "unknown field",
+                "unexpected keyword argument",
+            )
+        )
         for field in ("thinking", "reasoning_effort"):
-            if field in payload and re.search(rf"\b{field}\b", diagnostic):
+            if field in payload and (extra_field or re.search(rf"\b{field}\b", diagnostic)):
                 self.lease.no_thinking.add(model_id)
                 return field
         return None

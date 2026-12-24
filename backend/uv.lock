@@ -9,7 +9,7 @@ resolution-markers = [
 
 [[package]]
 name = "ai-translator-backend"
-version = "0.1.0a2"
+version = "0.1.0a3"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
@@ -23,7 +23,7 @@ dependencies = [
     { name = "jeepney", marker = "sys_platform == 'linux'" },
     { name = "keyring" },
     { name = "markdown-it-py" },
-    { name = "psutil", marker = "sys_platform == 'win32'" },
+    { name = "psutil" },
     { name = "pydantic" },
     { name = "pylatexenc" },
     { name = "pymupdf" },
@@ -57,7 +57,7 @@ requires-dist = [
     { name = "jeepney", marker = "sys_platform == 'linux'" },
     { name = "keyring" },
     { name = "markdown-it-py" },
-    { name = "psutil", marker = "sys_platform == 'win32'" },
+    { name = "psutil" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pylatexenc" },
     { name = "pymupdf" },

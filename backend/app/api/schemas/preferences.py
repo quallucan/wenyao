@@ -10,7 +10,10 @@ from app.platform.network import normalize
 
 from .common import Concurrency, Mode, PageIn, PdfParserMode, Route, Strictness, Style, Warning
 
-Adapter = Literal["openai_compatible", "anthropic", "gemini", "mistral_ocr", "mineru_ocr"]
+Adapter = Literal[
+    "openai_compatible", "anthropic", "gemini", "mistral_ocr", "mineru_ocr", "llama_cpp_local"
+]
+LocalDeviceMode = Literal["auto", "gpu", "cpu"]
 Url = Annotated[str, Field(min_length=1, max_length=2048)]
 Protected = {
     "host",
@@ -64,6 +67,17 @@ class Profile(DTO):
         return self
 
 
+class LocalEngineConfig(DTO):
+    model_path: Annotated[str, Field(min_length=1, max_length=2048)]
+    mmproj_path: Annotated[str, Field(min_length=1, max_length=2048)] | None = None
+    device_mode: LocalDeviceMode = "auto"
+    device_id: Name | None = None
+    n_gpu_layers: int = Field(-1, ge=-1, le=999)
+    ctx_size: int = Field(8192, ge=1024, le=131072)
+    threads: int | None = Field(default=None, ge=1, le=256)
+    idle_unload_minutes: int = Field(15, ge=0, le=1440)
+
+
 class ProviderBase(DTO):
     name: Name
     adapter_type: Adapter
@@ -75,6 +89,8 @@ class ProviderBase(DTO):
 
     @model_validator(mode="after")
     def check(self):
+        if self.adapter_type == "llama_cpp_local" and not self.is_local:
+            raise ValueError("local engine requires a local provider")
         if len({p.model_id for p in self.models}) != len(self.models):
             raise ValueError("duplicate model")
         if self.is_local and self.proxy and self.proxy.mode != "direct":
@@ -84,8 +100,17 @@ class ProviderBase(DTO):
 
 
 class ProviderWrite(ProviderBase):
+    local_engine: LocalEngineConfig | None | MISSING = MISSING
     api_key: Secret | None | MISSING = MISSING
     headers: Annotated[dict[HeaderName, Secret], Field(max_length=16)] | MISSING = MISSING
+
+    @model_validator(mode="after")
+    def check_engine(self):
+        if (self.adapter_type == "llama_cpp_local") != isinstance(
+            self.local_engine, LocalEngineConfig
+        ):
+            raise ValueError("local_engine does not match adapter_type")
+        return self
 
     @model_validator(mode="after")
     def check_secrets(self):
@@ -106,6 +131,7 @@ class BundleProvider(ProviderBase):
 
 
 class Provider(BundleProvider):
+    local_engine: LocalEngineConfig | None | MISSING = MISSING
     has_api_key: bool
     key_last4: Annotated[str, Field(min_length=4, max_length=4)] | None
     header_names: list[Name]

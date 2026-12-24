@@ -293,8 +293,11 @@ class Jobs:
         )
         custom = cfg["custom_prompt"] if cfg["mode"] == "custom" else ""
         hits = matched_terms("\n".join(map(markdown, ir.blocks)), terms) if terms else []
+        chunk_tokens = settings.chunk_tokens
+        if lease.provider.adapter_type == "llama_cpp_local":
+            chunk_tokens = min(chunk_tokens, 1200)
         budget = Budget(
-            settings.chunk_tokens,
+            chunk_tokens,
             profile.context_window,
             profile.max_tokens,
             estimate(prompt.system) + estimate(custom) + 48,  # Optional marker retry.
@@ -401,6 +404,8 @@ class Jobs:
             if not retry and body.concurrency:
                 cfg["start"]["concurrency"] = body.concurrency
             concurrency = cfg["start"]["concurrency"] or lease.settings.doc_concurrency
+            if lease.provider.adapter_type == "llama_cpp_local":
+                concurrency = 1
             old = d["run_id"]
             d.update(status="running", run_id=rid, error=None)
             run = self.c.sse.create(rid)

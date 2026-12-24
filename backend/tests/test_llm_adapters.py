@@ -233,6 +233,88 @@ async def test_rejection_is_bounded(message, count):
     assert len(calls) == count
 
 
+@pytest.mark.parametrize(
+    "status, error",
+    [
+        (400, {"error": {"type": "api_error", "message": "unknown parameter"}}),
+        (422, {"detail": [{"type": "extra_forbidden", "loc": ["body", "field"]}]}),
+        (422, {"error": {"details": [{"loc": ["body", "thinking"]}]}}),
+        (422, "Unexpected keyword argument"),
+    ],
+)
+async def test_first_call_negotiates_validation_errors(status, error):
+    calls = []
+
+    def handle(request):
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            if isinstance(error, str):
+                return httpx.Response(status, text=error)
+            return httpx.Response(status, json=error)
+        return sse(choice("OK", "stop"))
+
+    async with adapter(handle) as (obj, req):
+        assert [c.text async for c in obj.stream_chat(req)] == ["OK", ""]
+    assert ["thinking" in body for body in calls] == [True, False]
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectTimeout, httpx.RemoteProtocolError])
+async def test_only_retry_cold_connection_before_headers(failure):
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        if len(calls) != 2:
+            raise failure("cold")
+        return sse(choice("OK", "stop"))
+
+    async with adapter(handle) as (obj, req):
+        assert [c.text async for c in obj.stream_chat(req)] == ["OK", ""]
+        assert obj.lease.warmed
+        with pytest.raises(AppError):
+            await obj.complete_chat(req)
+    assert len(calls) == 3
+
+
+async def test_protocol_reset_after_headers_is_never_replayed():
+    calls = []
+
+    class Reset(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"data: "
+            raise httpx.RemoteProtocolError("connection reset")
+
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(200, stream=Reset())
+
+    async with adapter(handle) as (obj, req):
+        with pytest.raises(AppError) as exc:
+            await obj.complete_chat(req)
+        assert exc.value.code == E.E_LLM_PROTOCOL_ERROR and obj.lease.warmed
+    assert len(calls) == 1
+
+
+async def test_rotate_lease_capabilities_only_for_same_endpoint():
+    p = provider()
+    pool = HttpPool(
+        Config(), offline_resolve, transport_factory=lambda _: httpx.MockTransport(None)
+    )
+    try:
+        async with pool.lease(p, 1, Proxy()) as old:
+            old.no_usage.add("demo")
+            old.no_thinking.add("demo")
+            old.max_output_cap["demo"] = 1200
+        async with pool.lease(p, 2, Proxy()) as new:
+            assert new.no_usage == new.no_thinking == {"demo"}
+            assert new.max_output_cap == {"demo": 1200}
+        changed = p.model_copy(update={"base_url": "https://other.example"})
+        async with pool.lease(changed, 3, Proxy()) as other:
+            assert not (other.no_usage or other.no_thinking or other.max_output_cap)
+    finally:
+        await pool.aclose()
+
+
 async def test_openai_sse_capability_and_pinning():
     bodies = []
 
@@ -240,7 +322,7 @@ async def test_openai_sse_capability_and_pinning():
         assert request.url.host == "8.8.8.8" and request.headers["host"] == "llm.example"
         assert request.extensions["sni_hostname"] == "llm.example"
         assert request.headers["authorization"] == "Bearer demo-test"
-        assert request.extensions["timeout"] == {"read": 90, "write": 15, "pool": 3, "connect": 5}
+        assert request.extensions["timeout"] == {"read": 90, "write": 15, "pool": 5, "connect": 15}
         assert request.url.path == "/v1/chat/completions"
         body = json.loads(request.content)
         bodies.append(body)
@@ -724,7 +806,9 @@ async def test_local_proxy_with_tun_fake_ip_connects_by_hostname_and_verifies_tl
         # Remote (non-loopback) proxy must still reject TUN synthetic answers.
         with pytest.raises(AppError) as err:
             async with (
-                pool.lease(p, 2, Proxy(mode="manual", url="http://proxy.corp.example:8080")) as lease,
+                pool.lease(
+                    p, 2, Proxy(mode="manual", url="http://proxy.corp.example:8080")
+                ) as lease,
                 lease.request("POST", p.base_url + "/chat/completions", 30),
             ):
                 pass

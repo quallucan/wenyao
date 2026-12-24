@@ -14,6 +14,7 @@ from app.api.schemas.common import Route
 from app.api.schemas.preferences import (
     Bundle,
     BundleProvider,
+    LocalEngineConfig,
     Provider,
     ProviderWrite,
     Proxy,
@@ -36,6 +37,7 @@ class ProviderLease:
     revision: int
     route: Route | None
     fallback: Route | None
+    local_engine: LocalEngineConfig | None = None
 
     def __iter__(self):
         return iter((self.provider, self.proxy, self.credentials))
@@ -163,12 +165,16 @@ class PreferenceService:
             provider = require(providers, uid)
             if not provider.enabled:
                 raise invalid("provider_id")
+            if provider.adapter_type == "llama_cpp_local" and self.config.mode != "sidecar":
+                raise AppError(E.E_AUTH_FORBIDDEN)
             fallback = settings.routes.quota_fallback
             if fallback and (
                 fallback == route
                 or not available(providers.get(fallback.provider_id), fallback.model_id)
             ):
                 fallback = None
+            config = rows[uid].get("local_engine")
+            local_engine = LocalEngineConfig.model_validate(config) if config else None
             ref = rows[uid]["credential_ref"]
             credentials = await self.credentials(ref)
             self.leases[uid] += 1
@@ -182,6 +188,7 @@ class PreferenceService:
                 revision,
                 route,
                 fallback,
+                local_engine,
             )
         finally:
             self.leases[uid] -= 1
@@ -189,6 +196,8 @@ class PreferenceService:
                 del self.leases[uid]
 
     async def validate_network(self, provider):
+        if provider.adapter_type == "llama_cpp_local" and self.config.mode != "sidecar":
+            raise AppError(E.E_AUTH_FORBIDDEN)
         await check_endpoint(provider.base_url, provider.is_local, self.config, self.resolver)
         await self.validate_proxy(provider.proxy)
 
@@ -237,6 +246,8 @@ class PreferenceService:
     @staticmethod
     def public(row, credentials):
         visible = {k: v for k, v in row.items() if k in Provider.model_fields}
+        if row.get("local_engine") is None:
+            visible.pop("local_engine", None)
         return Provider(
             **visible,
             has_api_key=bool(credentials.api_key),
@@ -248,6 +259,9 @@ class PreferenceService:
         async with self.changes:
             async with self.uow() as tx:
                 rows = await tx.providers.all()
+            if self.config.mode != "sidecar":
+                for row in rows.values():
+                    row.pop("local_engine", None)
             return [
                 self.public(row, await self.credentials(row["credential_ref"]))
                 for row in rows.values()
@@ -260,6 +274,8 @@ class PreferenceService:
                 rows, providers, settings = await state(tx)
             current = require(rows, uid) if uid else None
             uid = uid or str(uuid4())
+            if current and current["adapter_type"] == "llama_cpp_local" and self.leases[uid]:
+                raise AppError(E.E_SYSTEM_CONFLICT)
             old_ref = current and current["credential_ref"]
             old = await self.credentials(old_ref)
             retaining = (old.api_key and body.api_key is MISSING) or (
@@ -371,6 +387,11 @@ class PreferenceService:
         async with self.changes, self.uow(write=True) as tx:
             rows, providers, settings = await state(tx)
             updated = {**providers, **{p.provider_id: p for p in bundle.providers}}
+            if any(
+                p.adapter_type == "llama_cpp_local" and p != updated[uid] and self.leases[uid]
+                for uid, p in providers.items()
+            ):
+                raise AppError(E.E_SYSTEM_CONFLICT)
             await self.validate_state(tx, rows, providers, settings, updated, bundle.settings)
             for p in bundle.providers:
                 ref = rows.get(p.provider_id, {}).get("credential_ref")

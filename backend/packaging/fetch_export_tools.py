@@ -1,15 +1,18 @@
 """Provision release resources on Windows and Linux. Run before packaging, never at runtime."""
 
+import argparse
 import hashlib
 import io
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tarfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 
 from resource_manifest import build
 
@@ -23,9 +26,7 @@ TYPST_WINDOWS_URL = (
 )
 TYPST_WINDOWS_SHA256 = "19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8913f6736"
 
-TYPST_LINUX_URL = (
-    "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz"
-)
+TYPST_LINUX_URL = "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz"
 TYPST_LINUX_SHA256 = "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c"
 
 FONT_DOWNLOADS = {
@@ -118,7 +119,154 @@ def _provision_typst(tools: Path, platform_name: str) -> Path:
     raise RuntimeError(f"Unsupported platform for Typst provisioning: {platform_name}")
 
 
-def main(platform_name: str | None = None):
+LLAMA_RELEASE = "b13689"
+LLAMA_ARCHIVES = {
+    ("win32", "vulkan"): (
+        "llama-b13689-bin-win-vulkan-x64.zip",
+        "3511cbf8e60bcaa85bc11d5ad52ac5f1524992f76ff96f260975c1d8215c00f5",
+    ),
+    ("win32", "cuda"): (
+        "llama-b13689-bin-win-cuda-12.4-x64.zip",
+        "f389291623dfdc36f42696112aa26e68e70a27a183c82307827df29c296a202d",
+    ),
+    ("win32", "cudart"): (
+        "cudart-llama-bin-win-cuda-12.4-x64.zip",
+        "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+    ),
+    ("linux", "vulkan"): (
+        "llama-b13689-bin-ubuntu-vulkan-x64.tar.gz",
+        "83cf4b986f4c8d05b0318ed838b5175612177a0aebcaa277c7bf457f46ae5b8c",
+    ),
+    ("linux", "cuda"): (
+        "llama-b13689-bin-ubuntu-cuda-12.8-x64.tar.gz",
+        "ffa0bc3461b9b395b26bacfe1eae9510725985e4f11042863e1df27ca1d423c0",
+    ),
+    ("linux", "cudart"): (
+        "cudart-llama-b13689-bin-ubuntu-cuda-12.8-x64.tar.gz",
+        "69ce15cf83e070d65208ad14df7edf9944b88873cf4e4c33c43f17541d2dc512",
+    ),
+}
+
+
+def _llama_archive(platform_name, part):
+    name, digest = LLAMA_ARCHIVES[platform_name, part]
+    path = ROOT / "build/llama-cache" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as temp:
+        source = path if path.is_file() else Path(temp) / name
+        if source != path:
+            url = f"https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_RELEASE}/{name}"
+            subprocess.run(
+                [
+                    "curl",
+                    "-fsSL",
+                    "--proto",
+                    "=https",
+                    "--retry",
+                    "3",
+                    "--max-time",
+                    "900",
+                    "-o",
+                    str(source),
+                    url,
+                ],
+                check=True,
+            )
+        with source.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise ValueError(f"Resource checksum mismatch: {name}")
+        if source != path:
+            source.replace(path)
+    return path
+
+
+def _runtime_file(name, windows):
+    if not re.fullmatch(r"[\w.+-]+", name):
+        return False
+    if name.startswith("LICENSE"):
+        return True
+    if windows:
+        name = name.lower()
+        return name in {
+            "llama-server.exe",
+            "llama-server-impl.dll",
+            "llama-common.dll",
+            "llama.dll",
+            "mtmd.dll",
+            "ggml.dll",
+            "ggml-base.dll",
+            "libomp.dll",
+        } or (
+            name.endswith(".dll")
+            and name.startswith(
+                (
+                    "ggml-cpu",
+                    "ggml-vulkan",
+                    "ggml-cuda",
+                    "cudart64_",
+                    "cublas64_",
+                    "cublaslt64_",
+                )
+            )
+        )
+    return name == "llama-server" or bool(
+        re.fullmatch(r"lib(?:llama|mtmd|ggml|cudart|cublas|gomp|omp).*\.so(?:\.\d+)*", name)
+    )
+
+
+def _extract_llama(path: Path, target: Path):
+    # Never extract a directory, link or path from the archive onto the host.
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path) as archive:
+            for item in archive.infolist():
+                name = PurePosixPath(item.filename).name
+                if not item.is_dir() and _runtime_file(name, True):
+                    with archive.open(item) as source, (target / name).open("wb") as dest:
+                        shutil.copyfileobj(source, dest)
+        return
+    links = {}
+    with tarfile.open(path, "r:gz") as archive:
+        for member in archive:
+            name = PurePosixPath(member.name).name
+            if not _runtime_file(name, False):
+                continue
+            if member.issym() or member.islnk():
+                link = PurePosixPath(member.linkname)
+                if link.is_absolute() or ".." in link.parts or not _runtime_file(link.name, False):
+                    raise ValueError("Unsafe llama library link")
+                links[name] = link.name
+            elif member.isfile():
+                with archive.extractfile(member) as source, (target / name).open("wb") as dest:
+                    shutil.copyfileobj(source, dest)
+                if name == "llama-server":
+                    (target / name).chmod(0o755)
+    for name, original in links.items():
+        seen = {name}
+        while original in links:
+            if original in seen:
+                raise ValueError("Cyclic llama library link")
+            seen.add(original)
+            original = links[original]
+        shutil.copyfile(target / original, target / name)
+
+
+def _provision_llama(tools: Path, platform_name: str, variant: str):
+    parts = ("cuda", "cudart") if variant == "cuda" else ("vulkan",)
+    with TemporaryDirectory(dir=tools) as temp:
+        stage = Path(temp) / "new"
+        stage.mkdir()
+        for part in parts:
+            _extract_llama(_llama_archive(platform_name, part), stage)
+        binary = "llama-server.exe" if platform_name == "win32" else "llama-server"
+        if not (stage / binary).is_file():
+            raise ValueError(f"Missing {binary} in llama archive")
+        target = tools / "llama"
+        if target.exists():
+            target.rename(Path(temp) / "old")
+        stage.rename(target)
+
+
+def main(platform_name: str | None = None, llama_variant: str = "standard"):
     target_platform = platform_name or sys.platform
     tools = ROOT / "tools"
     fonts = ROOT / "assets/fonts"
@@ -128,11 +276,16 @@ def main(platform_name: str | None = None):
     _provision_fonts(fonts)
     _provision_mitex(package)
     binary = _provision_typst(tools, target_platform)
+    _provision_llama(tools, target_platform, llama_variant)
     if target_platform == sys.platform:
         subprocess.run([str(binary), "--version"], check=True)
     build(ROOT)
-    print(f"Verified Typst ({target_platform}), MiTeX 0.2.8 and four fonts; wrote manifest.json")
+    print(
+        f"Verified {target_platform} resources including llama.cpp {LLAMA_RELEASE} {llama_variant}"
+    )
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--llama-variant", choices=("standard", "cuda"), default="standard")
+    main(llama_variant=parser.parse_args().llama_variant)

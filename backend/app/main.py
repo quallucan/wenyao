@@ -26,7 +26,16 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
     from app.api.schemas.documents import LocalFile
     from app.api.schemas.preferences import GlossaryWrite
     from app.api.sse import EVENTS
-    from app.api.v1 import documents, glossaries, history, providers, settings, system, translate
+    from app.api.v1 import (
+        documents,
+        glossaries,
+        history,
+        local_runtime,
+        providers,
+        settings,
+        system,
+        translate,
+    )
     from app.core.config import Config
     from app.core.container import Container
     from app.core.deps import available
@@ -58,7 +67,16 @@ def create_app(config: Config | None = None, **dependencies) -> FastAPI:
     common = {
         status: {"model": Error} for status in [401, 403, 404, 405, 406, 413, 415, 422, 500, 503]
     }
-    for module in (system, translate, documents, providers, settings, glossaries, history):
+    for module in (
+        system,
+        translate,
+        documents,
+        providers,
+        settings,
+        glossaries,
+        history,
+        local_runtime,
+    ):
         app.include_router(module.router, prefix="/api/v1", responses=common)
     base_schema = app.openapi
 

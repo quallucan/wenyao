@@ -111,7 +111,11 @@ def upstream_error(status, body, headers, uid, clock):
         code = E.E_LLM_CONTEXT_OVERFLOW
     elif set(tags) & {"content_policy_violation", "content_filter", "safety"}:
         code = E.E_LLM_CONTENT_FILTERED
-    elif status >= 500 or set(tags) & {"overloaded_error", "api_error", "server_error"}:
+    elif (
+        status >= 500
+        or set(tags) & {"overloaded_error", "server_error"}
+        or (status < 400 and "api_error" in tags)
+    ):
         return AppError(E.E_LLM_UPSTREAM_5XX, details=details, retry_after_ms=delay)
     elif status >= 400:
         code = E.E_LLM_REQUEST_REJECTED

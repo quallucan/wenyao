@@ -1,0 +1,416 @@
+"""Offline GGUF metadata, runtime ownership and managed inference regressions."""
+
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import struct
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+from conftest import BASE, headers
+from test_llm_adapters import choice, sse
+
+from app.api.schemas.preferences import BundleProvider, LocalEngineConfig
+from app.core.errors import AppError, ErrorCode
+from app.llm.local import hardware, runtime_manager
+from app.llm.local.gguf_inspector import inspect_gguf
+from app.llm.local.runtime_manager import RuntimeManager
+from app.prompts.sanitizer import StreamingFormatSanitizer
+
+LOCAL = BASE + "/local-runtime"
+PROVIDERS = BASE + "/providers"
+DEVICES = """Available devices:
+  Vulkan0: Intel(R) Iris(R) Xe Graphics (32629 MiB, 32629 MiB free)
+  Vulkan1: NVIDIA GeForce RTX 4060 Laptop GPU (7956 MiB, 7188 MiB free)
+  Vulkan2: Intel(R) UHD Graphics (16384 MiB, 16000 MiB free)
+"""
+
+
+def _string(value):
+    data = value.encode()
+    return struct.pack("<Q", len(data)) + data
+
+
+def _gguf(path, version=3):
+    meta = {
+        "general.architecture": "llama",
+        "general.name": "Sample",
+        "general.size_label": "3B",
+        "general.file_type": 15,
+        "llama.block_count": 32,
+        "llama.context_length": 4096,
+        "llama.embedding_length": 4096,
+        "llama.attention.head_count": 32,
+        "llama.attention.head_count_kv": 8,
+    }
+    with path.open("wb") as f:
+        f.write(struct.pack("<4sIQQ", b"GGUF", version, 0, len(meta) + 3))
+        for name, value in meta.items():
+            f.write(_string(name))
+            if isinstance(value, str):
+                f.write(struct.pack("<I", 8) + _string(value))
+            else:
+                f.write(struct.pack("<II", 4, value))
+        f.write(_string("tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, 8192))
+        f.write(_string("token") * 8192)
+        f.write(_string("tokenizer.ggml.scores") + struct.pack("<IIQ", 9, 6, 8192))
+        f.seek(8192 * 4, 1)
+        f.write(
+            _string("tokenizer.chat_template") + struct.pack("<I", 8) + _string("enable_thinking")
+        )
+    return str(path)
+
+
+@pytest.fixture
+def provider(tmp_path):
+    return {
+        "name": "Local",
+        "adapter_type": "llama_cpp_local",
+        "is_local": True,
+        "base_url": "http://127.0.0.1:9999/v1",
+        "local_engine": {"model_path": _gguf(tmp_path / "model.gguf")},
+        "models": [{"model_id": "demo", "context_window": 8192, "max_tokens": 1024}],
+    }
+
+
+@pytest.mark.parametrize("version", [2, 3])
+def test_inspect_gguf_version_and_cache(tmp_path, version):
+    gpu = hardware.recommend_device(hardware.parse_devices(DEVICES))
+    path = _gguf(tmp_path / "model.gguf", version)
+    result = inspect_gguf(path, gpu)
+    assert result.gguf_version == version and result.quantization == "Q4_K_M"
+    assert result.model_name == "Sample" and result.architecture == "llama"
+    assert result.has_chat_template and result.supports_thinking
+    assert result.recommended_ctx_size == 4096 and result.block_count == 32
+    # 32 layers x 4096 tokens x 8 KV heads x 128 elements x K+V x fp16 = 512 MiB.
+    assert result.estimated_vram_mb == 1 + 512 + 256
+    assert result.recommended_device_mode == "gpu" and result.recommended_gpu_layers == -1
+    assert inspect_gguf(path).recommended_gpu_layers == 0
+
+
+def test_invalid_or_nonlocal_gguf(tmp_path):
+    path = tmp_path / "bad.gguf"
+    for content in (
+        b"not-gguf",
+        struct.pack("<4sIQQ", b"GGUF", 4, 1, 0),
+        struct.pack("<4sIQQQ", b"GGUF", 3, 0, 1, 1 << 62),
+    ):
+        path.write_bytes(content)
+        with pytest.raises(AppError) as exc:
+            inspect_gguf(str(path))
+        assert exc.value.code == ErrorCode.E_VALIDATION_SCHEMA_ERROR
+    for name in (
+        "relative.gguf",
+        str(tmp_path / ".." / "model.gguf"),
+        str(tmp_path / "NUL.gguf"),
+        r"\\server\share\bad.gguf",
+        r"\\?\C:\bad.gguf",
+    ):
+        with pytest.raises(AppError) as exc:
+            inspect_gguf(name)
+        assert exc.value.code == ErrorCode.E_AUTH_FORBIDDEN
+
+
+def test_rank_devices_and_override(paths):
+    devices = hardware.parse_devices(DEVICES)
+    assert [d.is_discrete for d in devices] == [False, True, False]
+    assert hardware.recommend_device(devices).device_id == "Vulkan1"
+    devices += hardware.parse_devices("CUDA0: NVIDIA GPU (4096 MiB, 2000 MiB free)")
+    assert hardware.recommend_device(devices).device_id == "CUDA0"
+    assert hardware.recommend_device([]) is None
+    override = paths.config.parent / "runtimes/llama-cuda" / hardware._SERVER
+    override.parent.mkdir(parents=True)
+    override.touch()
+    assert hardware.find_runtime(paths) == (override, "cuda")
+
+
+@pytest.mark.parametrize("protected", [True, False])
+def test_leading_thoughts_never_reach_stream_or_observer(protected):
+    text = "【英语】 翻译 <think>literal</think>"
+    wrap = "```text\r\n" + text + "\n```"
+    value = "\ufeff \n<think>hidden\n【私密】</think>\r\n\n" + wrap
+    for step in (1, 2, 7, 8, 16, len(value)):
+        guard = StreamingFormatSanitizer(protected_code=protected)
+        output = "".join(guard.feed(value[i : i + step]) for i in range(0, len(value), step))
+        assert output + guard.finish() == (wrap if protected else text)
+        assert "hidden" not in guard.first_line
+        if not protected:
+            assert guard.detected_language_label == "英语"
+    guard = StreamingFormatSanitizer(protected_code=protected)
+    assert guard.feed("<think>" + "hidden" * 50000) + guard.finish() == ""
+    guard = StreamingFormatSanitizer(protected_code=protected)
+    assert guard.feed("<thing>") + guard.finish() == "<thing>"
+
+
+def test_local_provider_contract_and_export(client, provider, paths):
+    for change in (
+        {"is_local": False},
+        {"adapter_type": "openai_compatible"},
+        {"local_engine": None},
+        {"local_engine": {"model_path": "x", "ctx_size": 256}},
+    ):
+        assert client.post(PROVIDERS, json={**provider, **change}).status_code == 422
+    assert (
+        client.post(
+            PROVIDERS, json={k: v for k, v in provider.items() if k != "local_engine"}
+        ).status_code
+        == 422
+    )
+    created = client.post(PROVIDERS, json=provider)
+    assert created.status_code == 201
+    config = created.json()["local_engine"]
+    assert config["idle_unload_minutes"] == 15 and config["ctx_size"] == 8192
+    assert client.get(PROVIDERS).json() == [created.json()]
+    url = PROVIDERS + "/" + created.json()["provider_id"]
+    models = client.get(url + "/models").json()
+    assert models["items"] == [
+        {"model_id": "demo", "origin": "configured", "context_window": 8192, "max_tokens": 1024}
+    ]
+    assert not models["warnings"] and client.app.state.container.local_runtime._info is None
+    bundle = client.post(BASE + "/settings/export")
+    assert (
+        bundle.status_code == 200
+        and "local_engine" not in bundle.text
+        and "model.gguf" not in bundle.text
+    )
+    assert client.post(BASE + "/settings/import", json=bundle.json()).status_code == 200
+    assert client.get(PROVIDERS).json()[0]["local_engine"] == config
+    assert client.delete(url).status_code == 204
+    with sqlite3.connect(paths.db) as db:
+        assert db.execute("SELECT count(*) FROM local_provider_configs").fetchone() == (0,)
+
+
+@pytest.fixture
+def processes(monkeypatch):
+    children = []
+    info = hardware.RuntimeInfo(
+        Path("llama-server"), "standard", "b13689", hardware.parse_devices(DEVICES)
+    )
+    monkeypatch.setattr(hardware, "probe_runtime", lambda paths: info)
+    monkeypatch.setattr(
+        hardware,
+        "system_memory",
+        lambda: {
+            "cpu_physical_cores": 8,
+            "cpu_logical_cores": 16,
+            "total_ram_mb": 32768,
+            "available_ram_mb": 16384,
+        },
+    )
+
+    class Child:
+        def __init__(self, args, **options):
+            self.args = args
+            self.pid = 1000 + len(children)
+            self.stopped = False
+            children.append(self)
+
+        def arg(self, key):
+            return self.args[self.args.index(key) + 1]
+
+        @property
+        def returncode(self):
+            return -1 if self.stopped else None
+
+        def kill(self):
+            self.stopped = True
+
+        async def wait(self):
+            assert self.stopped
+
+    async def spawn(*args, **options):
+        return Child(args, **options)
+
+    def bind(proc, *, memory_limit):
+        assert memory_limit is None
+        return SimpleNamespace(Close=proc.kill)
+
+    async def ready(self, endpoint):
+        assert endpoint.base_url.startswith("http://127.0.0.1:")
+        assert re.fullmatch("[a-f0-9]{64}", endpoint.api_key)
+
+    monkeypatch.setattr(runtime_manager, "job_object", bind)
+    monkeypatch.setattr(runtime_manager.asyncio, "create_subprocess_exec", spawn)
+    if os.name != "nt":
+        monkeypatch.setattr(
+            runtime_manager.os, "killpg", lambda pid, sig: children[pid - 1000].kill()
+        )
+    monkeypatch.setattr(RuntimeManager, "_wait_ready", ready)
+    return children
+
+
+def test_local_runtime_routes_and_provider_retirement(client, processes, provider):
+    status = client.get(LOCAL + "/status").json()
+    assert status["runtime_available"] and status["status"] == "unloaded"
+    assert status["recommended_device_id"] == "Vulkan1"
+    result = client.post(LOCAL + "/inspect-gguf", json=provider["local_engine"])
+    assert result.status_code == 200 and result.json()["model_name"] == "Sample"
+    assert not processes
+    uid = client.post(PROVIDERS, json=provider).json()["provider_id"]
+    route = {"provider_id": uid}
+    url = PROVIDERS + "/" + uid
+    assert client.post(LOCAL + "/load", json={**route, "model_id": "absent"}).status_code == 422
+    loaded = client.post(LOCAL + "/load", json=route).json()
+    proc = processes[0]
+    assert loaded["status"] == "ready" and loaded["pid"] == proc.pid
+    assert loaded["loaded_model_id"] == "demo" and loaded["active_backend"] == "vulkan"
+    assert proc.arg("--host") == "127.0.0.1" and proc.arg("--split-mode") == "none"
+    assert proc.arg("--device") == "Vulkan1" and proc.arg("-np") == "1" and proc.arg("-t") == "8"
+    assert proc.arg("--api-key") not in json.dumps(loaded)
+    assert client.post(LOCAL + "/load", json=route).json()["pid"] == proc.pid
+    assert client.post(LOCAL + "/unload", json={}).status_code == 422
+    assert client.post(LOCAL + "/unload").json()["status"] == "unloaded" and proc.stopped
+    assert client.post(LOCAL + "/load", json=route).status_code == 200
+    provider["local_engine"].update(device_mode="cpu", threads=3)
+    assert client.put(url, json=provider).status_code == 200 and processes[-1].stopped
+    assert client.post(LOCAL + "/load", json=route).json()["active_backend"] == "cpu"
+    assert processes[-1].arg("-t") == "3" and processes[-1].arg("-ngl") == "0"
+    assert client.delete(url).status_code == 204 and processes[-1].stopped
+
+
+def test_managed_stream_uses_private_endpoint_and_template(client, processes, provider):
+    calls = []
+
+    def mock(request):
+        proc = processes[-1]
+        assert request.url.port == int(proc.arg("--port"))
+        assert request.headers["Authorization"] == "Bearer " + proc.arg("--api-key")
+        assert "X-Test" not in request.headers
+        payload = json.loads(request.content)
+        assert not {"thinking", "reasoning_effort"} & payload.keys()
+        assert payload["min_p"] == 0.0
+        calls.append(payload["chat_template_kwargs"])
+        return sse(
+            choice("<thin"),
+            choice("k>private</think>\n"),
+            choice("【英语】 自旋。", "stop"),
+            b"data: [DONE]\n\n",
+        )
+
+    client.app.state.container.pool.transport_factory = lambda _: httpx.MockTransport(mock)
+    provider.update(api_key="unused", headers={"X-Test": "private"})
+    uid = client.post(PROVIDERS, json=provider).json()["provider_id"]
+    for enable in (False, True):
+        response = client.post(
+            BASE + "/translate/text",
+            headers=headers(),
+            json={
+                "query": "Spin.",
+                "provider_id": uid,
+                "model_id": "demo",
+                "stream": False,
+                "thinking_enabled": enable,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["final_text"] == "【英语】 自旋。" and "private" not in response.text
+        assert calls[-1] == {"enable_thinking": enable}
+    assert len(processes) == 1
+
+
+def test_missing_runtime_status_and_load(client, provider, monkeypatch):
+    missing = hardware.RuntimeInfo(None, "missing", None, [])
+    monkeypatch.setattr(hardware, "probe_runtime", lambda paths: missing)
+    uid = client.post(PROVIDERS, json=provider).json()["provider_id"]
+    status = client.get(LOCAL + "/status").json()
+    assert status["runtime_variant"] == "missing" and not status["runtime_available"]
+    assert client.post(LOCAL + "/load", json={"provider_id": uid}).status_code == 502
+    failure = client.get(LOCAL + "/status")
+    assert failure.json()["status"] == "error" and "model.gguf" not in failure.text
+
+
+def test_document_local_budget_and_concurrency(client, provider, monkeypatch):
+    from test_document_jobs_api import Model
+
+    from app.services import jobs
+
+    uid = client.post(PROVIDERS, json=provider).json()["provider_id"]
+    body = {"model_override": {"provider_id": uid, "model_id": "demo"}, "concurrency": 5}
+    uploaded = client.post(BASE + "/documents", files={"file": ("sample.md", b"Body")})
+    doc = BASE + "/documents/" + uploaded.json()["doc_id"]
+    chunk, execution = jobs.chunk, jobs.Execution
+    budgets, concurrency = [], []
+    model = Model()
+
+    def plan(ir, budget):
+        budgets.append(budget.chunk_tokens)
+        return chunk(ir, budget)
+
+    def create(*args, **kwargs):
+        concurrency.append(args[7])
+        return execution(*args, **kwargs)
+
+    async def execute(snapshot, attempt, **kwargs):
+        return await attempt(model)
+
+    monkeypatch.setattr(jobs, "chunk", plan)
+    monkeypatch.setattr(jobs, "Execution", create)
+    monkeypatch.setattr(client.app.state.container.gateway, "execute", execute)
+    result = client.post(doc + "/translate", headers=headers(), json=body)
+    assert result.status_code == 202, result.text
+    assert "event: done" in client.get(doc + "/stream").text
+    assert budgets == [1200] and concurrency == [1]
+
+
+def _snapshot(provider, **options):
+    data = provider.copy()
+    config = LocalEngineConfig(**data.pop("local_engine"), **options)
+    return SimpleNamespace(
+        provider=BundleProvider(**data, provider_id=str(uuid4())), local_engine=config, route=None
+    )
+
+
+async def test_fallback_session_conflict_and_idle_unload(processes, provider, paths, monkeypatch):
+    runtime = RuntimeManager(paths)
+    initial = _snapshot(provider)
+
+    async def fail_gpu(self, endpoint):
+        if self._proc.arg("--device") != "none":
+            raise OSError("GPU out of memory")
+
+    monkeypatch.setattr(RuntimeManager, "_wait_ready", fail_gpu)
+    expire = runtime._expire
+    monkeypatch.setattr(runtime, "_expire", lambda seconds: expire(0))
+    async with runtime.session(initial):
+        assert processes[0].stopped and not processes[1].stopped
+        assert (await runtime.status()).active_backend == "cpu"
+        async with runtime.session(initial):
+            assert not runtime._idle
+            with pytest.raises(AppError) as conflict:
+                await runtime.unload()
+            assert conflict.value.code == ErrorCode.E_SYSTEM_CONFLICT
+        with pytest.raises(AppError):
+            await runtime.load(_snapshot(provider))
+    await runtime._idle
+    assert processes[1].stopped and (await runtime.status()).status == "unloaded"
+    with pytest.raises(AppError) as error:
+        await runtime.load(_snapshot(provider, device_mode="gpu"))
+    assert error.value.status == 502 and len(processes) == 3 and processes[-1].stopped
+    assert (await runtime.status()).status == "error"
+    await runtime.load(_snapshot(provider, device_mode="cpu", idle_unload_minutes=0))
+    assert not runtime._idle
+    await runtime.close()
+    assert processes[-1].stopped
+
+
+async def test_cancel_startup_reaps_child(processes, provider, paths, monkeypatch):
+    runtime = RuntimeManager(paths)
+    launched = asyncio.Event()
+
+    async def wait(self, endpoint):
+        launched.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(RuntimeManager, "_wait_ready", wait)
+    task = asyncio.create_task(runtime.load(_snapshot(provider)))
+    await asyncio.wait_for(launched.wait(), 5)
+    assert (await runtime.status()).status == "loading"
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert processes[0].stopped and (await runtime.status()).status == "unloaded"
