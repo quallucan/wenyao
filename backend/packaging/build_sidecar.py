@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "ai-translator-backend"
 BUNDLE = ROOT / "dist" / NAME
 FLUTTER = ROOT.parent / "frontend/build/windows/x64/runner/Release"
-APP_VERSION = "0.1.0-alpha2"
+APP_VERSION = "0.1.0-alpha3"
 
 EXCLUDES = (
     "tkinter",
@@ -89,14 +89,14 @@ def required_resources() -> set[str]:
         "packages/preview/mitex/0.2.8/typst.toml",
         "packages/preview/mitex/0.2.8/mitex.wasm",
         typst_relative(),
+        "tools/llama/llama-server.exe" if sys.platform == "win32" else "tools/llama/llama-server",
     }
 
 
-def resources():
+def resources(llama_variant="standard"):
+    # Re-stage from checksummed cache to avoid mixing CUDA and Vulkan binaries.
+    fetch_export_tools.main(llama_variant=llama_variant)
     current = resource_manifest.hashes(ROOT)
-    if required_resources() - current.keys():
-        fetch_export_tools.main()
-        current = resource_manifest.hashes(ROOT)
     missing = required_resources() - current.keys()
     if missing:
         raise ValueError(f"Missing required export resources: {sorted(missing)}")
@@ -166,6 +166,7 @@ def portable(target: Path, release: Path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--llama-variant", choices=("standard", "cuda"), default="standard")
     parser.add_argument("--stage-dir", type=Path, help="Copy the complete onedir bundle here")
     parser.add_argument("--portable-dir", type=Path, help="Assemble a new Windows portable folder")
     parser.add_argument(
@@ -176,7 +177,7 @@ def main():
         parser.error(f"Unsupported platform: {sys.platform}")
     if args.portable_dir and sys.platform != "win32":
         parser.error("--portable-dir is only supported on Windows")
-    expected = resources()
+    expected = resources(args.llama_variant)
     sep = ";" if sys.platform == "win32" else ":"
     typst_path = ROOT / typst_relative()
     command = [
@@ -218,6 +219,7 @@ def main():
         command.extend(["--hidden-import", module])
     command.append("app/main.py")
     subprocess.run(command, cwd=ROOT, check=True)
+    shutil.copytree(ROOT / "tools/llama", BUNDLE / "_internal/tools/llama")
     # Hash the actual onedir payload at sys._MEIPASS, not a development checkout.
     actual = resource_manifest.build(BUNDLE / "_internal")
     if actual != expected:

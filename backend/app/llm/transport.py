@@ -1,7 +1,7 @@
 """One verified origin per revision. DNS is checked on each dispatch, never by the proxy."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 
 import httpcore
@@ -18,7 +18,7 @@ LIMITS = httpx.Limits(max_connections=16, max_keepalive_connections=8, keepalive
 
 
 def timeout(seconds):
-    return httpx.Timeout(connect=5, write=15, pool=3, read=seconds)
+    return httpx.Timeout(connect=15, write=15, pool=5, read=seconds)
 
 
 async def resolve_pin_addresses(
@@ -110,7 +110,7 @@ class ProxyTransport(httpx.AsyncHTTPTransport):
             "proxy_url": url,
             "network_backend": ProxyBackend(url, origin, config, resolver),
             "ssl_context": httpx.create_ssl_context(trust_env=False),
-            "http2": True,
+            "http2": False,
             "max_connections": 16,
             "max_keepalive_connections": 8,
             "keepalive_expiry": 30.0,
@@ -135,7 +135,7 @@ class PinnedTransport(httpx.AsyncBaseTransport):
         self.inner = transport or (
             ProxyTransport(proxy, self.origin.raw_host.decode(), config, resolver)
             if proxy
-            else httpx.AsyncHTTPTransport(http2=True, verify=True, limits=LIMITS, trust_env=False)
+            else httpx.AsyncHTTPTransport(http2=False, verify=True, limits=LIMITS, trust_env=False)
         )
 
     async def handle_async_request(self, request):
@@ -195,14 +195,24 @@ class Lease:
     max_output_cap: dict[str, int] = field(default_factory=dict)
     count: int = 0
     draining: bool = False
+    warmed: bool = False
 
     @asynccontextmanager
     async def request(self, method, url, seconds, **kwargs):
         try:
-            async with (
-                asyncio.timeout(3 * seconds),
-                self.client.stream(method, url, timeout=timeout(seconds), **kwargs) as response,
-            ):
+            async with asyncio.timeout(3 * seconds), AsyncExitStack() as stack:
+                # Only retry a cold connection before headers, never a response body.
+                for attempt in range(2):
+                    try:
+                        response = await stack.enter_async_context(
+                            self.client.stream(method, url, timeout=timeout(seconds), **kwargs)
+                        )
+                        self.warmed = True
+                        break
+                    except (httpx.ConnectTimeout, httpx.RemoteProtocolError):
+                        if attempt or self.warmed:
+                            raise
+                        await asyncio.sleep(0.1)
                 if response.is_redirect:
                     raise AppError(E.E_AUTH_FORBIDDEN)
                 if response.status_code == 407:
@@ -230,7 +240,7 @@ def new_lease(provider, url, config, resolver, mock, *, local_proxy=False):
     )
     client = httpx.AsyncClient(
         transport=transport,
-        http2=True,
+        http2=False,
         trust_env=False,
         limits=LIMITS,
         follow_redirects=False,

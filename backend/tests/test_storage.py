@@ -28,10 +28,10 @@ async def test_schema_and_lock(paths):
             }.items():
                 assert (await conn.exec_driver_sql("PRAGMA " + key)).scalar() == value
             tables = (await conn.exec_driver_sql("PRAGMA table_list")).all()
-            assert len([r for r in tables if r.strict]) == 9
+            assert len([r for r in tables if r.strict]) == 10
             assert (
                 await conn.exec_driver_sql("SELECT version_num FROM alembic_version")
-            ).scalar() == "0002_ocr_adapters"
+            ).scalar() == "0003_local_llama"
         assert not paths.db.with_suffix(".migration-backup").exists()
         with pytest.raises(AppError) as exc:
             await Database(paths.db).start()
@@ -69,7 +69,7 @@ async def test_upgrade_preserves_provider_and_dependents(paths):
             assert [
                 (await conn.exec_driver_sql(f"SELECT * FROM {t}")).all() for t in tables
             ] == before
-            for kind in ("mineru_ocr", "mistral_ocr"):
+            for kind in ("mineru_ocr", "mistral_ocr", "llama_cpp_local"):
                 await conn.exec_driver_sql("UPDATE providers SET adapter_type=?", (kind,))
             assert (await conn.exec_driver_sql("PRAGMA foreign_keys")).scalar_one() == 1
             assert not (await conn.exec_driver_sql("PRAGMA foreign_key_check")).all()

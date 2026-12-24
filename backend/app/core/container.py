@@ -6,6 +6,7 @@ from app.api.sse import SSEHub
 from app.language.registry import LanguageDetectorRegistry
 from app.llm.gateway import Gateway
 from app.llm.limits import Limits
+from app.llm.local.runtime_manager import RuntimeManager
 from app.llm.pool import HttpPool
 from app.platform.fonts import FontRegistry
 from app.platform.network import resolve
@@ -50,10 +51,13 @@ class Container:
         self.detectors = LanguageDetectorRegistry()
         self.pool = HttpPool(config, resolver, transport_factory=transport_factory)
         self.limits = limits or Limits(self.clock)
+        self.local_runtime = RuntimeManager(self.paths)
         self.preferences = PreferenceService(
-            self.uow, self.secrets, self.clock, config, self.detectors, resolver, self.pool.retire
+            self.uow, self.secrets, self.clock, config, self.detectors, resolver, self.retire
         )
-        self.gateway = Gateway(self.preferences, self.pool, self.limits, self.clock)
+        self.gateway = Gateway(
+            self.preferences, self.pool, self.limits, self.clock, self.local_runtime
+        )
         self.translation = TranslationService(
             self.preferences, self.gateway, self.detectors, self.catalog, self.clock
         )
@@ -61,6 +65,10 @@ class Container:
         self.verification = None
         self.maintenance = None
         self.watcher = None
+
+    async def retire(self, uid):
+        await self.local_runtime.unload(uid)
+        await self.pool.retire(uid)
 
     async def watch_shutdown(self):
         await self.shutdown.wait()
@@ -100,6 +108,7 @@ class Container:
             self.shutdown.set()
             await self.watcher
         await self.translation.aclose()
+        await self.local_runtime.close()
         await self.pool.aclose()
         await self.detectors.aclose()
         self.sse.close()

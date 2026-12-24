@@ -1,0 +1,94 @@
+"""Open a regular local file without traversing symlinks or Windows reparse points."""
+
+import os
+import re
+import stat
+from contextlib import contextmanager
+from pathlib import Path, PureWindowsPath
+
+from app.core.errors import AppError, ErrorCode
+
+DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$) *(?:\..*)?")
+
+
+def _remote(path):
+    if os.name == "nt":
+        import win32file
+
+        return win32file.GetDriveType(path.anchor) not in (
+            win32file.DRIVE_FIXED,
+            win32file.DRIVE_REMOVABLE,
+            win32file.DRIVE_RAMDISK,
+        )
+    mounts = Path("/proc/self/mountinfo")
+    if mounts.is_file():
+        # Reject network mounts before stat() can initiate access to the server.
+        for line in mounts.read_text(errors="replace").splitlines():
+            info, _, fs = line.partition(" - ")
+            if fs.split(" ", 1)[0] in {
+                "cifs",
+                "smb3",
+                "smbfs",
+                "nfs",
+                "nfs4",
+                "9p",
+                "ceph",
+                "fuse.sshfs",
+                "davfs",
+            }:
+                mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), info.split()[4])
+                if path.is_relative_to(mount):
+                    return True
+    return False
+
+
+@contextmanager
+def open_local(name, limit):
+    denied = AppError(ErrorCode.E_AUTH_FORBIDDEN)
+    path = Path(name)
+    if (
+        not path.is_absolute()
+        or name.replace("\\", "/").startswith("//")
+        or ".." in PureWindowsPath(name).parts
+        or any(ord(c) < 32 for c in name)
+    ):
+        raise denied
+    try:
+        if _remote(path):
+            raise denied
+        for item in (*reversed(path.parents), path):
+            if item.name.endswith((" ", ".")) or ":" in item.name or DEVICE.fullmatch(item.name):
+                raise denied
+            before = item.lstat()
+            if (
+                stat.S_ISLNK(before.st_mode)
+                or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                raise denied
+        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+            raise denied
+        with path.open("rb") as f:
+            fd = f.fileno()
+            current = os.fstat(fd)
+            if not stat.S_ISREG(current.st_mode) or not os.path.samestat(before, current):
+                raise denied
+            if os.name == "nt":
+                import ctypes
+                import msvcrt
+
+                buf = ctypes.create_unicode_buffer(32768)
+                size = ctypes.windll.kernel32.GetFinalPathNameByHandleW(
+                    ctypes.c_void_p(msvcrt.get_osfhandle(fd)), buf, len(buf), 0
+                )
+                if not 0 < size < len(buf) or Path(buf.value.removeprefix("\\\\?\\")) != path:
+                    raise denied
+            elif (
+                Path("/proc/self/fd").is_dir() and Path(os.readlink(f"/proc/self/fd/{fd}")) != path
+            ):
+                raise denied
+            yield f, before.st_size
+            after = os.fstat(fd)
+            if after.st_mtime_ns != before.st_mtime_ns or after.st_size != before.st_size:
+                raise denied
+    except (OSError, ValueError, OverflowError):
+        raise denied from None

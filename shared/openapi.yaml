@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 文鳐
-  version: 0.1.0-alpha2
+  version: 0.1.0-alpha3
 paths:
   /api/v1/health:
     get:
@@ -93,7 +93,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -119,7 +119,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -265,7 +265,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -291,7 +291,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -424,7 +424,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -450,7 +450,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -612,7 +612,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -638,7 +638,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -800,7 +800,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -826,7 +826,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -1045,7 +1045,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -1071,7 +1071,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -1278,7 +1278,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -1304,7 +1304,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -1459,7 +1459,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -1485,7 +1485,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -1726,7 +1726,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -1752,7 +1752,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -1924,7 +1924,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -1950,7 +1950,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -2085,7 +2085,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -2111,7 +2111,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -2287,7 +2287,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -2313,7 +2313,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -2479,7 +2479,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -2505,7 +2505,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -2689,7 +2689,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -2715,7 +2715,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -2885,7 +2885,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -2911,7 +2911,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -3076,7 +3076,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -3102,7 +3102,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -3259,7 +3259,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -3285,7 +3285,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -3460,7 +3460,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -3486,7 +3486,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -3663,7 +3663,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -3689,7 +3689,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -3858,7 +3858,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -3884,7 +3884,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -4059,7 +4059,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -4085,7 +4085,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -4297,7 +4297,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -4323,7 +4323,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -4471,7 +4471,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -4497,7 +4497,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -4664,7 +4664,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -4690,7 +4690,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -4887,7 +4887,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -4913,7 +4913,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -5104,7 +5104,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -5130,7 +5130,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -5302,7 +5302,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -5328,7 +5328,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -5509,7 +5509,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -5535,7 +5535,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -5743,7 +5743,7 @@ paths:
                 format: uuid
                 title: Request Id
         '413':
-          description: Request Entity Too Large
+          description: Content Too Large
           content:
             application/json:
               schema:
@@ -5769,7 +5769,7 @@ paths:
                 format: uuid
                 title: Request Id
         '422':
-          description: Unprocessable Entity
+          description: Unprocessable Content
           content:
             application/json:
               schema:
@@ -5945,7 +5945,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -5971,7 +5971,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -6100,7 +6100,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -6126,7 +6126,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -6322,7 +6322,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -6348,7 +6348,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -6523,7 +6523,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -6549,7 +6549,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -6765,7 +6765,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -6791,7 +6791,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -6969,7 +6969,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -6995,7 +6995,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -7147,7 +7147,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -7173,7 +7173,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -7332,7 +7332,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -7358,7 +7358,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -7493,7 +7493,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Request Entity Too Large
+          description: Content Too Large
           headers:
             X-Request-Id:
               schema:
@@ -7519,7 +7519,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-          description: Unprocessable Entity
+          description: Unprocessable Content
           headers:
             X-Request-Id:
               schema:
@@ -7553,6 +7553,685 @@ paths:
                 pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
                 format: uuid
                 title: Request Id
+  /api/v1/local-runtime/status:
+    get:
+      summary: Status
+      operationId: get_local-runtime_status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalRuntimeStatus'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '405':
+          description: Method Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '406':
+          description: Not Acceptable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+      parameters:
+      - name: X-Request-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Request Id
+  /api/v1/local-runtime/inspect-gguf:
+    post:
+      summary: Inspect
+      operationId: post_local-runtime_inspect-gguf
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GgufInspectRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GgufInspectResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '405':
+          description: Method Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '406':
+          description: Not Acceptable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+      parameters:
+      - name: X-Request-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Request Id
+  /api/v1/local-runtime/load:
+    post:
+      summary: Load
+      operationId: post_local-runtime_load
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocalModelLoadRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalRuntimeStatus'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '405':
+          description: Method Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '406':
+          description: Not Acceptable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '409':
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '502':
+          description: Bad Gateway
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '504':
+          description: Gateway Timeout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+      parameters:
+      - name: X-Request-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Request Id
+  /api/v1/local-runtime/unload:
+    post:
+      summary: Unload
+      operationId: post_local-runtime_unload
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocalRuntimeStatus'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '405':
+          description: Method Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '406':
+          description: Not Acceptable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+      parameters:
+      - name: X-Request-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Request Id
 components:
   schemas:
     Accepted:
@@ -7602,6 +8281,7 @@ components:
           - gemini
           - mistral_ocr
           - mineru_ocr
+          - llama_cpp_local
           title: Adapter Type
         base_url:
           type: string
@@ -7715,6 +8395,48 @@ components:
       - retry_count
       - error_code
       title: Chunk
+    ComputeDeviceDto:
+      properties:
+        device_id:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[^\p{Cc}]+$
+          title: Device Id
+        backend:
+          type: string
+          enum:
+          - cuda
+          - vulkan
+          - other
+          title: Backend
+        name:
+          type: string
+          minLength: 1
+          title: Name
+        total_vram_mb:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Total Vram Mb
+        free_vram_mb:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Free Vram Mb
+        is_discrete:
+          type: boolean
+          title: Is Discrete
+      additionalProperties: false
+      type: object
+      required:
+      - device_id
+      - backend
+      - name
+      - total_vram_mb
+      - free_vram_mb
+      - is_discrete
+      title: ComputeDeviceDto
     Control:
       properties:
         doc_id:
@@ -8204,6 +8926,122 @@ components:
       - translated_markdown
       - status
       title: FigureCaptionView
+    GgufInspectRequest:
+      properties:
+        model_path:
+          type: string
+          maxLength: 2048
+          minLength: 1
+          title: Model Path
+      additionalProperties: false
+      type: object
+      required:
+      - model_path
+      title: GgufInspectRequest
+    GgufInspectResponse:
+      properties:
+        file_name:
+          type: string
+          minLength: 1
+          title: File Name
+        file_path:
+          type: string
+          minLength: 1
+          title: File Path
+        file_size_bytes:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: File Size Bytes
+        gguf_version:
+          type: integer
+          maximum: 3.0
+          minimum: 2.0
+          title: Gguf Version
+        architecture:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[^\p{Cc}]+$
+          title: Architecture
+        model_name:
+          type: string
+          minLength: 1
+          title: Model Name
+        size_label:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Size Label
+        quantization:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[^\p{Cc}]+$
+          title: Quantization
+        block_count:
+          anyOf:
+          - type: integer
+            maximum: 9007199254740991.0
+            minimum: 0.0
+          - type: 'null'
+          title: Block Count
+        training_context_length:
+          anyOf:
+          - type: integer
+            maximum: 9007199254740991.0
+            minimum: 0.0
+          - type: 'null'
+          title: Training Context Length
+        has_chat_template:
+          type: boolean
+          title: Has Chat Template
+        supports_thinking:
+          type: boolean
+          title: Supports Thinking
+        estimated_vram_mb:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Estimated Vram Mb
+        recommended_ctx_size:
+          type: integer
+          maximum: 131072.0
+          minimum: 1024.0
+          title: Recommended Ctx Size
+        recommended_device_mode:
+          type: string
+          enum:
+          - auto
+          - gpu
+          - cpu
+          title: Recommended Device Mode
+        recommended_gpu_layers:
+          type: integer
+          maximum: 999.0
+          minimum: -1.0
+          title: Recommended Gpu Layers
+      additionalProperties: false
+      type: object
+      required:
+      - file_name
+      - file_path
+      - file_size_bytes
+      - gguf_version
+      - architecture
+      - model_name
+      - size_label
+      - quantization
+      - block_count
+      - training_context_length
+      - has_chat_template
+      - supports_thinking
+      - estimated_vram_mb
+      - recommended_ctx_size
+      - recommended_device_mode
+      - recommended_gpu_layers
+      title: GgufInspectResponse
     Glossary:
       properties:
         name:
@@ -8453,6 +9291,223 @@ components:
       - keywords
       - pinned
       title: Language
+    LocalEngineConfig:
+      properties:
+        model_path:
+          type: string
+          maxLength: 2048
+          minLength: 1
+          title: Model Path
+        mmproj_path:
+          anyOf:
+          - type: string
+            maxLength: 2048
+            minLength: 1
+          - type: 'null'
+          title: Mmproj Path
+        device_mode:
+          type: string
+          enum:
+          - auto
+          - gpu
+          - cpu
+          title: Device Mode
+          default: auto
+        device_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+            pattern: ^[^\p{Cc}]+$
+          - type: 'null'
+          title: Device Id
+        n_gpu_layers:
+          type: integer
+          maximum: 999.0
+          minimum: -1.0
+          title: N Gpu Layers
+          default: -1
+        ctx_size:
+          type: integer
+          maximum: 131072.0
+          minimum: 1024.0
+          title: Ctx Size
+          default: 8192
+        threads:
+          anyOf:
+          - type: integer
+            maximum: 256.0
+            minimum: 1.0
+          - type: 'null'
+          title: Threads
+        idle_unload_minutes:
+          type: integer
+          maximum: 1440.0
+          minimum: 0.0
+          title: Idle Unload Minutes
+          default: 15
+      additionalProperties: false
+      type: object
+      required:
+      - model_path
+      title: LocalEngineConfig
+    LocalModelLoadRequest:
+      properties:
+        provider_id:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Provider Id
+        model_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+            pattern: ^[^\p{Cc}]+$
+          - type: 'null'
+          title: Model Id
+      additionalProperties: false
+      type: object
+      required:
+      - provider_id
+      title: LocalModelLoadRequest
+    LocalRuntimeStatus:
+      properties:
+        runtime_available:
+          type: boolean
+          title: Runtime Available
+        runtime_variant:
+          type: string
+          enum:
+          - cuda
+          - standard
+          - missing
+          title: Runtime Variant
+        llama_version:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Llama Version
+        cpu_physical_cores:
+          type: integer
+          maximum: 1024.0
+          minimum: 1.0
+          title: Cpu Physical Cores
+        cpu_logical_cores:
+          type: integer
+          maximum: 2048.0
+          minimum: 1.0
+          title: Cpu Logical Cores
+        total_ram_mb:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Total Ram Mb
+        available_ram_mb:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Available Ram Mb
+        devices:
+          items:
+            $ref: '#/components/schemas/ComputeDeviceDto'
+          type: array
+          title: Devices
+        recommended_device_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+            pattern: ^[^\p{Cc}]+$
+          - type: 'null'
+          title: Recommended Device Id
+        status:
+          type: string
+          enum:
+          - unloaded
+          - loading
+          - ready
+          - error
+          title: Status
+        loaded_provider_id:
+          anyOf:
+          - type: string
+            pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+            format: uuid
+          - type: 'null'
+          title: Loaded Provider Id
+        loaded_model_id:
+          anyOf:
+          - type: string
+            maxLength: 128
+            minLength: 1
+            pattern: ^[^\p{Cc}]+$
+          - type: 'null'
+          title: Loaded Model Id
+        loaded_model_name:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Loaded Model Name
+        active_device:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Active Device
+        active_backend:
+          anyOf:
+          - type: string
+            enum:
+            - cuda
+            - vulkan
+            - cpu
+          - type: 'null'
+          title: Active Backend
+        active_ctx_size:
+          anyOf:
+          - type: integer
+            maximum: 9007199254740991.0
+            minimum: 0.0
+          - type: 'null'
+          title: Active Ctx Size
+        pid:
+          anyOf:
+          - type: integer
+            maximum: 9007199254740991.0
+            minimum: 0.0
+          - type: 'null'
+          title: Pid
+        error_message:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Error Message
+      additionalProperties: false
+      type: object
+      required:
+      - runtime_available
+      - runtime_variant
+      - llama_version
+      - cpu_physical_cores
+      - cpu_logical_cores
+      - total_ram_mb
+      - available_ram_mb
+      - devices
+      - recommended_device_id
+      - status
+      - loaded_provider_id
+      - loaded_model_id
+      - loaded_model_name
+      - active_device
+      - active_backend
+      - active_ctx_size
+      - pid
+      - error_message
+      title: LocalRuntimeStatus
     ModelItem:
       properties:
         model_id:
@@ -8763,6 +9818,7 @@ components:
           - gemini
           - mistral_ocr
           - mineru_ocr
+          - llama_cpp_local
           title: Adapter Type
         base_url:
           type: string
@@ -8792,6 +9848,10 @@ components:
           pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
           format: uuid
           title: Provider Id
+        local_engine:
+          anyOf:
+          - $ref: '#/components/schemas/LocalEngineConfig'
+          - type: 'null'
         has_api_key:
           type: boolean
           title: Has Api Key
@@ -8842,6 +9902,7 @@ components:
           - gemini
           - mistral_ocr
           - mineru_ocr
+          - llama_cpp_local
           title: Adapter Type
         base_url:
           type: string
@@ -8866,6 +9927,10 @@ components:
           type: array
           maxItems: 256
           title: Models
+        local_engine:
+          anyOf:
+          - $ref: '#/components/schemas/LocalEngineConfig'
+          - type: 'null'
         api_key:
           anyOf:
           - type: string

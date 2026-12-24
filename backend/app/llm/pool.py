@@ -50,7 +50,8 @@ class HttpPool:
         if self.closed:
             raise AppError(E.E_SYSTEM_UNAVAILABLE)
         uid = provider.provider_id
-        key = (uid, revision, (proxy.mode, url, local_proxy), "verify")
+        endpoint = (provider.base_url, provider.adapter_type)
+        key = (uid, revision, (proxy.mode, url, local_proxy), endpoint)
         # The table swap and lease count are atomic on the event loop (no await).
         previous = self.current.get(uid)
         old = None
@@ -63,6 +64,10 @@ class HttpPool:
             if previous:
                 old = previous[1]
                 old.draining = True
+                if previous[0][-1] == endpoint:
+                    lease.no_usage.update(old.no_usage)
+                    lease.no_thinking.update(old.no_thinking)
+                    lease.max_output_cap.update(old.max_output_cap)
         else:
             lease = previous[1]
         lease.count += 1

@@ -17,6 +17,9 @@ CLOSE = re.compile(r" {0,3}```[ \t\r\n]*")
 class StreamingFormatSanitizer:
     def __init__(self, *, protected_code=False):
         self.state = "Plain" if protected_code else "Probe"
+        self.leading = ""
+        self.think_tail = None
+        self.after_think = False
         self.buffer = ""
         self.first_line = ""
         self.observed = False
@@ -35,9 +38,37 @@ class StreamingFormatSanitizer:
             self.observed = "\n" in part or "\r" in part or len(self.first_line) >= 512
         return text
 
+    def _strip_thinking(self, text):
+        # Probe only at the start; a literal tag in the translation is content.
+        # Hold at most a split delimiter while discarding private reasoning.
+        while self.leading is not None:
+            if self.think_tail is not None:
+                text = self.think_tail + text
+                end = text.find("</think>")
+                if end < 0:
+                    self.think_tail = text[-7:]
+                    return ""
+                self.think_tail = None
+                self.after_think = True
+                text = text[end + 8 :]
+            if self.after_think:
+                text = text.lstrip()
+            text = self.leading + text
+            probe = text.lstrip("\ufeff \t\r\n")
+            if probe.startswith("<think>"):
+                self.leading = self.think_tail = ""
+                text = probe[7:]
+            elif len(text) <= 64 and "<think>".startswith(probe):
+                self.leading = text
+                return ""
+            else:
+                self.leading = None
+        return text
+
     def feed(self, text):
         if self.state == "Finish":
             raise ValueError("finished")
+        text = self._strip_thinking(text)
         if self.state == "Plain":
             return self.observe(text)
         out = []
@@ -84,7 +115,7 @@ class StreamingFormatSanitizer:
         return self.observe("".join(out))
 
     def finish(self):
-        tail = self.buffer
+        tail = (self.leading or "") + self.buffer
         if self.state in ("Wrapped", "Tail"):
             if CLOSE.fullmatch(tail.removeprefix("\r\n").removeprefix("\n")):
                 tail = ""

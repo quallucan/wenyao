@@ -12,9 +12,10 @@ from app.core.errors import AppError, ErrorCode
 from app.platform.paths import ROOT
 
 # Keep in sync with the migration scripts (enforced by test_storage).
-SCHEMA_HEAD = "0002_ocr_adapters"
+SCHEMA_HEAD = "0003_local_llama"
 REQUIRED_TABLES = {
     "providers",
+    "local_provider_configs",
     "credential_cleanup",
     "model_profiles",
     "app_settings",

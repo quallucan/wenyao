@@ -172,7 +172,7 @@ async def read_body(response, limit=MAX_FRAME):
         raw.extend(chunk)
     try:
         text = raw.decode("utf-8")
-        if response.status_code == 400 and not text.lstrip().startswith("{"):
+        if response.status_code in (400, 422) and not text.lstrip().startswith("{"):
             # A few compatible servers use a plain-text capability rejection.
             return {"error": {"message": text}}
         return decode(text)
@@ -269,15 +269,19 @@ class BaseLLMAdapter:
                     data = {}
                 failure = self.failure(response.status_code, data, response.headers)
                 # Capability negotiation only before a successful response, once per
-                # option. Never replay a stream, quota failure or unrelated HTTP 400.
-                if response.status_code != 400 or failure.code != E.E_LLM_REQUEST_REJECTED:
+                # option. Never replay a stream, quota failure or unrelated rejection.
+                if (
+                    response.status_code not in (400, 422)
+                    or failure.code != E.E_LLM_REQUEST_REJECTED
+                ):
                     raise failure
                 error = data.get("error", data)
                 if isinstance(error, dict):
                     # Ignore echoed payload fields; only inspect validation diagnostics.
                     error = " ".join(
-                        str(error.get(key, ""))
+                        json.dumps(value) if isinstance(value, list) else str(value)
                         for key in ("param", "message", "code", "detail", "details")
+                        if (value := error.get(key)) is not None
                     )
                 diagnostic = str(error).lower()
                 option = self.adapt_rejection(
@@ -304,7 +308,10 @@ class BaseLLMAdapter:
             ):
                 async for event, data in events(response.aiter_bytes()):
                     if data == "[DONE]" and event != "error":
-                        if self.provider.adapter_type != "openai_compatible":
+                        if self.provider.adapter_type not in (
+                            "openai_compatible",
+                            "llama_cpp_local",
+                        ):
                             raise protocol()
                         state.terminal = True
                         break

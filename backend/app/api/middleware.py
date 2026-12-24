@@ -160,6 +160,7 @@ async def guard_body(scope, headers, receive, config):
         if scope["method"] in ("GET", "DELETE") or path in (
             "/api/v1/system/shutdown",
             "/api/v1/settings/export",
+            "/api/v1/local-runtime/unload",
         ):
             raise invalid()
         if not multipart:
