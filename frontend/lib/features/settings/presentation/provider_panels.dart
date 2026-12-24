@@ -5,8 +5,11 @@ import 'package:ai_translator/core/widgets/error_feedback.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/features/settings/presentation/settings_row.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as path;
 
 String adapterDisplayLabel(AdapterType adapter) => switch (adapter) {
   AdapterType.openai_compatible => 'OpenAI兼容',
@@ -14,6 +17,13 @@ String adapterDisplayLabel(AdapterType adapter) => switch (adapter) {
   AdapterType.gemini => 'Google Gemini',
   AdapterType.mistral_ocr => 'Mistral OCR（专用）',
   AdapterType.mineru_ocr => 'MinerU 本地 OCR（专用）',
+  AdapterType.llama_cpp_local => '内置 llama.cpp（本地 GGUF）',
+};
+
+String localDeviceModeDisplayLabel(LocalDeviceMode mode) => switch (mode) {
+  LocalDeviceMode.auto => '自动（优先独立 GPU，显存不足自动回退 CPU）',
+  LocalDeviceMode.gpu => 'GPU 加速（CUDA / Vulkan）',
+  LocalDeviceMode.cpu => '纯 CPU 运行',
 };
 
 String proxyModeDisplayLabel(ProxyMode mode) => switch (mode) {
@@ -60,6 +70,13 @@ final class ProviderPreset {
   final List<ModelProfile> models;
   final Map<String, String> modelDisplayNames;
 }
+
+const localGgufProviderPreset = ProviderPreset(
+  name: '内置 llama.cpp 本地模型（GGUF 直载）',
+  baseUrl: 'http://127.0.0.1/v1',
+  adapter: AdapterType.llama_cpp_local,
+  isLocal: true,
+);
 
 const providerPresets = <ProviderPreset>[
   ProviderPreset(
@@ -218,6 +235,17 @@ final class ProvidersPanel extends ConsumerWidget {
           height: 560,
           child: ListView(
             children: [
+              ListTile(
+                key: const Key('preset-local-gguf'),
+                leading: const Icon(Icons.memory),
+                title: const Text('内置 llama.cpp 本地模型（GGUF 直载）'),
+                subtitle: const Text(
+                  '本地 .gguf 文件 CPU/GPU 推理，推荐 Qwen3.5 / MiniCPM 5 系列',
+                ),
+                onTap: () =>
+                    Navigator.of(dialogContext).pop(localGgufProviderPreset),
+              ),
+              const Divider(),
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text('通用与视觉大模型提供商'),
@@ -298,6 +326,14 @@ final class ProvidersPanel extends ConsumerWidget {
         for (final provider in session.providers)
           Card(
             child: ExpansionTile(
+              onExpansionChanged: (expanded) {
+                if (expanded &&
+                    provider.adapterType == AdapterType.llama_cpp_local) {
+                  ref
+                      .read(providersControllerProvider.notifier)
+                      .refreshLocalRuntime();
+                }
+              },
               title: Text(
                 '${provider.name} · ${adapterDisplayLabel(provider.adapterType)}',
               ),
@@ -307,6 +343,8 @@ final class ProvidersPanel extends ConsumerWidget {
                 '${provider.hasApiKey ? '已保存 …${provider.keyLast4 ?? ''}' : '无密钥'}',
               ),
               children: [
+                if (provider.adapterType == AdapterType.llama_cpp_local)
+                  _LocalProviderRuntimeDetails(provider: provider),
                 if (provider.headerNames.isNotEmpty)
                   Text('秘密头：${provider.headerNames.join(', ')}（值不可读）'),
                 Wrap(
@@ -428,6 +466,85 @@ final class ProvidersPanel extends ConsumerWidget {
   }
 }
 
+final class _LocalProviderRuntimeDetails extends ConsumerWidget {
+  const _LocalProviderRuntimeDetails({required this.provider});
+  final ProviderDto provider;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(providersControllerProvider);
+    final engine = provider.localEngine;
+    final runtime = state.localRuntime;
+    final loaded = runtime?.isLoadedFor(provider.providerId) ?? false;
+    final activeDescription = [
+      if (runtime?.activeBackend != null) runtime!.activeBackend!,
+      if (runtime?.activeDevice != null) runtime!.activeDevice!,
+      if (runtime?.activeCtxSize != null)
+        '上下文 ${_formatTokenCount(runtime!.activeCtxSize!)}',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'GGUF：${engine == null ? '未配置' : path.basename(engine.modelPath)}',
+          ),
+          if (engine != null)
+            Text(
+              '设备：${localDeviceModeDisplayLabel(engine.deviceMode)} · '
+              '上下文 ${_formatTokenCount(engine.ctxSize)} · '
+              'GPU 层数 ${engine.nGpuLayers}',
+            ),
+          Text(
+            loaded
+                ? '已加载（${activeDescription.isEmpty ? runtime?.loadedModelName ?? '运行中' : activeDescription}）'
+                : '未加载（按需自动启动）',
+            key: Key('local-runtime-status-${provider.providerId}'),
+          ),
+          if (runtime?.errorMessage != null)
+            Text(
+              runtime!.errorMessage!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: state.localBusy
+                    ? null
+                    : () => ref
+                          .read(providersControllerProvider.notifier)
+                          .loadLocalProvider(provider),
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('预热加载模型'),
+              ),
+              OutlinedButton.icon(
+                onPressed: state.localBusy || runtime?.status != 'ready'
+                    ? null
+                    : () => ref
+                          .read(providersControllerProvider.notifier)
+                          .unloadLocalRuntime(),
+                icon: const Icon(Icons.stop),
+                label: const Text('释放显存（卸载）'),
+              ),
+              IconButton(
+                tooltip: '刷新本地运行状态',
+                onPressed: state.localBusy
+                    ? null
+                    : () => ref
+                          .read(providersControllerProvider.notifier)
+                          .refreshLocalRuntime(),
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 final class ProviderEditDialog extends ConsumerStatefulWidget {
   const ProviderEditDialog({super.key, this.original, this.preset});
   final ProviderDto? original;
@@ -446,6 +563,10 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
   late final TextEditingController baseUrl;
   late final TextEditingController apiKey;
   late final TextEditingController proxyUrl;
+  late final TextEditingController ggufPath;
+  late final TextEditingController localCtxSize;
+  late final TextEditingController localGpuLayers;
+  late final TextEditingController localIdleUnload;
   late AdapterType adapter;
   late bool isLocal;
   late bool enabled;
@@ -453,11 +574,20 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
   late List<ModelProfile> modelProfiles;
   late Map<String, String> displayNames;
   ProxyMode proxyMode = ProxyMode.direct;
+  LocalDeviceMode localDeviceMode = LocalDeviceMode.auto;
+  String? localDeviceId;
+  String? localMmprojPath;
+  int? localThreads;
+  GgufInspectResponse? ggufInspection;
   bool clearKey = false;
   bool saving = false;
   bool fetchingModels = false;
+  bool inspectingGguf = false;
+  bool ggufDragHover = false;
   String? formMessage;
   _CustomHeadersResult? pendingHeaders;
+
+  bool get isLocalGguf => adapter == AdapterType.llama_cpp_local;
 
   @override
   void initState() {
@@ -481,6 +611,30 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     proxyMode = widget.original?.proxy?.mode ?? ProxyMode.direct;
     modelProfiles = [...?widget.original?.models, ...?preset?.models];
     displayNames = {...?preset?.modelDisplayNames};
+    final localEngine = widget.original?.localEngine;
+    ggufPath = TextEditingController(text: localEngine?.modelPath ?? '');
+    localCtxSize = TextEditingController(
+      text: '${localEngine?.ctxSize ?? 8192}',
+    );
+    localGpuLayers = TextEditingController(
+      text: '${localEngine?.nGpuLayers ?? -1}',
+    );
+    localIdleUnload = TextEditingController(
+      text: '${localEngine?.idleUnloadMinutes ?? 15}',
+    );
+    localDeviceMode = localEngine?.deviceMode ?? LocalDeviceMode.auto;
+    localDeviceId = localEngine?.deviceId;
+    localMmprojPath = localEngine?.mmprojPath;
+    localThreads = localEngine?.threads;
+    if (isLocalGguf) {
+      isLocal = true;
+      baseUrl.text = 'http://127.0.0.1/v1';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(providersControllerProvider.notifier).refreshLocalRuntime();
+        }
+      });
+    }
     if (widget.original != null) {
       for (final model in modelProfiles) {
         final displayName = ref
@@ -495,13 +649,23 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
 
   @override
   void dispose() {
-    for (final controller in [name, baseUrl, apiKey, proxyUrl]) {
+    for (final controller in [
+      name,
+      baseUrl,
+      apiKey,
+      proxyUrl,
+      ggufPath,
+      localCtxSize,
+      localGpuLayers,
+      localIdleUnload,
+    ]) {
       controller.dispose();
     }
     super.dispose();
   }
 
   String get baseUrlHint {
+    if (isLocalGguf) return 'http://127.0.0.1/v1';
     if (adapter == AdapterType.mistral_ocr) {
       return 'https://api.mistral.ai/v1';
     }
@@ -515,6 +679,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
       AdapterType.gemini => 'https://generativelanguage.googleapis.com/v1beta',
       AdapterType.mistral_ocr => 'https://api.mistral.ai/v1',
       AdapterType.mineru_ocr => 'http://127.0.0.1:8000',
+      AdapterType.llama_cpp_local => 'http://127.0.0.1/v1',
     };
   }
 
@@ -655,27 +820,51 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     _ => error.toString(),
   };
 
+  LocalEngineConfig _buildLocalEngine() => LocalEngineConfig(
+    modelPath: ggufPath.text.trim(),
+    mmprojPath: localMmprojPath,
+    deviceMode: localDeviceMode,
+    deviceId: localDeviceId,
+    nGpuLayers: int.tryParse(localGpuLayers.text.trim()) ?? -1,
+    ctxSize: int.tryParse(localCtxSize.text.trim()) ?? 8192,
+    threads: localThreads,
+    idleUnloadMinutes: int.tryParse(localIdleUnload.text.trim()) ?? 15,
+  );
+
   ProviderWrite _buildWrite() {
     final keyText = apiKey.text.trim();
     return ProviderWrite(
       name: name.text.trim(),
       adapterType: adapter,
-      baseUrl: baseUrl.text.trim(),
-      isLocal: isLocal,
+      baseUrl: isLocalGguf ? 'http://127.0.0.1/v1' : baseUrl.text.trim(),
+      isLocal: isLocalGguf ? true : isLocal,
       enabled: enabled,
-      proxy: proxyMode == ProxyMode.direct && savedProvider?.proxy == null
+      proxy: isLocalGguf
+          ? null
+          : proxyMode == ProxyMode.direct && savedProvider?.proxy == null
           ? null
           : ProxyConfig(
               mode: proxyMode,
               url: proxyMode == ProxyMode.manual ? proxyUrl.text.trim() : null,
             ),
       models: modelProfiles,
-      apiKey: clearKey
+      apiKey: isLocalGguf
+          ? undefined
+          : clearKey
           ? null
           : keyText.isEmpty
           ? undefined
           : keyText,
-      headers: pendingHeaders == null ? undefined : pendingHeaders!.headers,
+      headers: isLocalGguf
+          ? undefined
+          : pendingHeaders == null
+          ? undefined
+          : pendingHeaders!.headers,
+      localEngine: isLocalGguf
+          ? _buildLocalEngine()
+          : savedProvider?.localEngine != null
+          ? null
+          : undefined,
     );
   }
 
@@ -683,6 +872,26 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     if (name.text.trim().isEmpty || baseUrl.text.trim().isEmpty) {
       setState(() => formMessage = '请填写名称与 Base URL。');
       return null;
+    }
+    if (isLocalGguf) {
+      final contextSize = int.tryParse(localCtxSize.text.trim());
+      final gpuLayers = int.tryParse(localGpuLayers.text.trim());
+      final idleMinutes = int.tryParse(localIdleUnload.text.trim());
+      if (ggufPath.text.trim().isEmpty) {
+        setState(() => formMessage = '请选择要加载的 .gguf 模型文件。');
+        return null;
+      }
+      if (contextSize == null ||
+          contextSize <= 0 ||
+          gpuLayers == null ||
+          gpuLayers < -1 ||
+          idleMinutes == null ||
+          idleMinutes < 0) {
+        setState(
+          () => formMessage = '本地运行参数无效：上下文需大于 0，GPU 层数需为 -1 或非负整数，卸载时间不能为负数。',
+        );
+        return null;
+      }
     }
     setState(() {
       saving = true;
@@ -718,7 +927,15 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
       formMessage = null;
     });
     try {
-      final provider = savedProvider ?? await _saveProvider(close: false);
+      final original = savedProvider;
+      final needsSave =
+          original == null ||
+          apiKey.text.trim().isNotEmpty ||
+          clearKey ||
+          pendingHeaders != null ||
+          name.text.trim() != original.name ||
+          ProvidersController.connectionChanged(original, _buildWrite());
+      final provider = needsSave ? await _saveProvider(close: false) : original;
       if (provider == null || !mounted) return;
       await ref
           .read(providersControllerProvider.notifier)
@@ -739,9 +956,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
         setState(() => formMessage = '该提供商不支持获取官方模型列表，请使用“添加模型”手动录入。');
         return;
       }
-      final itemsById = {
-        for (final item in response.items) item.modelId: item,
-      };
+      final itemsById = {for (final item in response.items) item.modelId: item};
       setState(() {
         for (var index = 0; index < modelProfiles.length; index++) {
           final model = modelProfiles[index];
@@ -817,6 +1032,295 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     }
   }
 
+  void _setGgufPath(String value) {
+    setState(() {
+      ggufPath.text = value;
+      ggufInspection = null;
+      formMessage = null;
+    });
+  }
+
+  Future<void> _browseGguf() async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'GGUF 模型', extensions: ['gguf']),
+      ],
+    );
+    if (file != null && mounted) _setGgufPath(file.path);
+  }
+
+  Future<void> _inspectGguf() async {
+    final modelPath = ggufPath.text.trim();
+    if (modelPath.isEmpty) {
+      setState(() => formMessage = '请先选择或拖入 .gguf 模型文件。');
+      return;
+    }
+    if (inspectingGguf || saving) return;
+    setState(() {
+      inspectingGguf = true;
+      formMessage = null;
+    });
+    try {
+      final result = await ref
+          .read(providersControllerProvider.notifier)
+          .inspectGguf(modelPath);
+      if (!mounted) return;
+      if (result == null) {
+        setState(
+          () => formMessage =
+              '模型解析失败：${ref.read(providersControllerProvider).error ?? '请检查文件路径'}',
+        );
+        return;
+      }
+      setState(() {
+        ggufInspection = result;
+        if (result.filePath.isNotEmpty) ggufPath.text = result.filePath;
+        final modelId = path.basenameWithoutExtension(result.fileName);
+        final inspectedName = result.modelName?.trim();
+        final currentName = name.text.trim();
+        if (currentName.isEmpty ||
+            currentName == localGgufProviderPreset.name ||
+            currentName == widget.preset?.name) {
+          name.text = inspectedName == null || inspectedName.isEmpty
+              ? modelId
+              : inspectedName;
+        }
+        final profile = ModelProfile(
+          modelId: modelId,
+          contextWindow: result.recommendedCtxSize,
+          maxTokens: (result.recommendedCtxSize ~/ 2).clamp(1024, 4096),
+          timeoutSeconds: 300,
+        );
+        if (modelProfiles.isEmpty) {
+          modelProfiles.add(profile);
+        } else {
+          modelProfiles[0] = modelProfiles[0].copyWith(
+            modelId: modelId,
+            contextWindow: profile.contextWindow,
+            maxTokens: profile.maxTokens,
+            timeoutSeconds: 300,
+          );
+        }
+        localCtxSize.text = '${result.recommendedCtxSize}';
+        localDeviceMode = result.recommendedDeviceMode;
+        localGpuLayers.text = '${result.recommendedGpuLayers}';
+        localDeviceId ??= ref
+            .read(providersControllerProvider)
+            .localRuntime
+            ?.recommendedDeviceId;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => formMessage = '模型解析失败：${_formatError(error)}');
+      }
+    } finally {
+      if (mounted) setState(() => inspectingGguf = false);
+    }
+  }
+
+  Widget _buildLocalGgufControls(LocalRuntimeStatus? runtime) {
+    final devices = runtime?.devices ?? const <ComputeDeviceDto>[];
+    final inspection = ggufInspection;
+    final selectedDevice = localDeviceId ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DropTarget(
+          onDragDone: (details) {
+            for (final file in details.files) {
+              if (path.extension(file.path).toLowerCase() == '.gguf') {
+                _setGgufPath(file.path);
+                return;
+              }
+            }
+            setState(() => formMessage = '拖入的文件中没有 .gguf 模型。');
+          },
+          onDragEntered: (_) => setState(() => ggufDragHover = true),
+          onDragExited: (_) => setState(() => ggufDragHover = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: ggufDragHover
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: ggufDragHover
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.outline,
+                width: ggufDragHover ? 1.6 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const Key('local-gguf-path-input'),
+                  controller: ggufPath,
+                  onChanged: (_) => setState(() => ggufInspection = null),
+                  decoration: const InputDecoration(
+                    labelText: 'GGUF 模型文件路径',
+                    hintText: r'C:\Models\model.gguf',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('local-gguf-browse-button'),
+                      onPressed: saving ? null : _browseGguf,
+                      icon: const Icon(Icons.folder_open),
+                      label: const Text('浏览 .gguf'),
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const Key('local-gguf-inspect-button'),
+                      onPressed: inspectingGguf || saving ? null : _inspectGguf,
+                      icon: inspectingGguf
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.analytics_outlined),
+                      label: const Text('解析模型'),
+                    ),
+                    const Text('或将 .gguf 文件拖到此区域'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (inspection != null)
+          Card(
+            key: const Key('local-gguf-metadata-card'),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    inspection.modelName ?? inspection.fileName,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(
+                    '架构：${inspection.architecture ?? '未知'} · 量化：${inspection.quantization ?? '未知'}',
+                  ),
+                  Text(
+                    '文件大小：${(inspection.fileSizeBytes / 1073741824).toStringAsFixed(2)} GiB · '
+                    '预计显存：${(inspection.estimatedVramMb / 1024).toStringAsFixed(2)} GiB',
+                  ),
+                  Text(
+                    'Thinking：${inspection.supportsThinking ? '支持' : '不支持'} · '
+                    '对话模板：${inspection.hasChatTemplate ? '有' : '无'}',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<LocalDeviceMode>(
+          key: const Key('local-device-mode-dropdown'),
+          initialValue: localDeviceMode,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: '运行设备'),
+          items: LocalDeviceMode.values
+              .map(
+                (mode) => DropdownMenuItem(
+                  value: mode,
+                  child: Text(
+                    localDeviceModeDisplayLabel(mode),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (value) =>
+              setState(() => localDeviceMode = value ?? localDeviceMode),
+        ),
+        if (devices.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: const Key('local-device-id-dropdown'),
+            initialValue: selectedDevice,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '目标 GPU 设备'),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('自动选择')),
+              if (selectedDevice.isNotEmpty &&
+                  devices.every((device) => device.deviceId != selectedDevice))
+                DropdownMenuItem(
+                  value: selectedDevice,
+                  child: Text(selectedDevice),
+                ),
+              for (final device in devices)
+                DropdownMenuItem(
+                  value: device.deviceId,
+                  child: Text(
+                    '${device.name} · ${device.backend} · 可用 ${(device.freeVramMb / 1024).toStringAsFixed(1)} GiB',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) => setState(
+              () =>
+                  localDeviceId = value == null || value.isEmpty ? null : value,
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: 180,
+              child: TextField(
+                key: const Key('local-ctx-size-input'),
+                controller: localCtxSize,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'ctx_size'),
+              ),
+            ),
+            SizedBox(
+              width: 180,
+              child: TextField(
+                key: const Key('local-gpu-layers-input'),
+                controller: localGpuLayers,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'n_gpu_layers'),
+              ),
+            ),
+            SizedBox(
+              width: 180,
+              child: TextField(
+                key: const Key('local-idle-unload-input'),
+                controller: localIdleUnload,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'idle_unload_minutes',
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (runtime?.runtimeAvailable == false)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              runtime?.errorMessage ?? '内置 llama.cpp 运行时当前不可用，保存后可在安装运行时加载。',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(
@@ -844,64 +1348,81 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                     ),
                   )
                   .toList(),
-              onChanged: (value) => setState(() => adapter = value ?? adapter),
+              onChanged: (value) {
+                setState(() {
+                  adapter = value ?? adapter;
+                  if (isLocalGguf) {
+                    isLocal = true;
+                    baseUrl.text = 'http://127.0.0.1/v1';
+                  }
+                });
+                if (isLocalGguf) {
+                  ref
+                      .read(providersControllerProvider.notifier)
+                      .refreshLocalRuntime();
+                }
+              },
             ),
-            TextField(
-              controller: baseUrl,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: 'Base URL（含版本根）',
-                hintText: baseUrlHint,
+            if (!isLocalGguf)
+              TextField(
+                controller: baseUrl,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Base URL（含版本根）',
+                  hintText: baseUrlHint,
+                ),
               ),
-            ),
-            SwitchListTile(
-              value: isLocal,
-              onChanged: (value) => setState(() => isLocal = value),
-              title: const Text('本地模型'),
-            ),
+            if (!isLocalGguf)
+              SwitchListTile(
+                value: isLocal,
+                onChanged: (value) => setState(() => isLocal = value),
+                title: const Text('本地模型'),
+              ),
             SwitchListTile(
               value: enabled,
               onChanged: (value) => setState(() => enabled = value),
               title: const Text('启用'),
             ),
-            DropdownButtonFormField<ProxyMode>(
-              initialValue: proxyMode,
-              decoration: const InputDecoration(labelText: '代理'),
-              items: ProxyMode.values
-                  .map(
-                    (value) => DropdownMenuItem(
-                      value: value,
-                      child: Text(proxyModeDisplayLabel(value)),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) =>
-                  setState(() => proxyMode = value ?? proxyMode),
-            ),
-            if (proxyMode == ProxyMode.manual)
+            if (!isLocalGguf)
+              DropdownButtonFormField<ProxyMode>(
+                initialValue: proxyMode,
+                decoration: const InputDecoration(labelText: '代理'),
+                items: ProxyMode.values
+                    .map(
+                      (value) => DropdownMenuItem(
+                        value: value,
+                        child: Text(proxyModeDisplayLabel(value)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) =>
+                    setState(() => proxyMode = value ?? proxyMode),
+              ),
+            if (!isLocalGguf && proxyMode == ProxyMode.manual)
               TextField(
                 controller: proxyUrl,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(labelText: '无凭证代理 URL'),
               ),
-            TextField(
-              controller: apiKey,
-              obscureText: true,
-              maxLength: 4096,
-              onChanged: (value) {
-                setState(() {
-                  if (value.trim().isNotEmpty && clearKey) {
-                    clearKey = false;
-                  }
-                });
-              },
-              decoration: InputDecoration(
-                labelText: 'API Key',
-                hintText: _apiKeyHint,
-                helperText: _apiKeyHelper,
+            if (!isLocalGguf)
+              TextField(
+                controller: apiKey,
+                obscureText: true,
+                maxLength: 4096,
+                onChanged: (value) {
+                  setState(() {
+                    if (value.trim().isNotEmpty && clearKey) {
+                      clearKey = false;
+                    }
+                  });
+                },
+                decoration: InputDecoration(
+                  labelText: 'API Key',
+                  hintText: _apiKeyHint,
+                  helperText: _apiKeyHelper,
+                ),
               ),
-            ),
-            if (savedProvider?.hasApiKey == true)
+            if (!isLocalGguf && savedProvider?.hasApiKey == true)
               CheckboxListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
@@ -912,7 +1433,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                 }),
                 title: const Text('清除已保存的 API Key'),
               ),
-            if (_connectionChangeWarning != null)
+            if (!isLocalGguf && _connectionChangeWarning != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
@@ -921,11 +1442,16 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            OutlinedButton.icon(
-              onPressed: saving ? null : _editHeaders,
-              icon: const Icon(Icons.http),
-              label: Text('自定义请求头（可选） · $headersStatus'),
-            ),
+            if (!isLocalGguf)
+              OutlinedButton.icon(
+                onPressed: saving ? null : _editHeaders,
+                icon: const Icon(Icons.http),
+                label: Text('自定义请求头（可选） · $headersStatus'),
+              ),
+            if (isLocalGguf)
+              _buildLocalGgufControls(
+                ref.watch(providersControllerProvider).localRuntime,
+              ),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -940,19 +1466,20 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                   icon: const Icon(Icons.add),
                   label: const Text('添加模型'),
                 ),
-                TextButton.icon(
-                  onPressed: fetchingModels || saving
-                      ? null
-                      : _fetchOfficialModels,
-                  icon: fetchingModels
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.download),
-                  label: const Text('获取官方模型列表'),
-                ),
+                if (!isLocalGguf)
+                  TextButton.icon(
+                    onPressed: fetchingModels || saving
+                        ? null
+                        : _fetchOfficialModels,
+                    icon: fetchingModels
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.download),
+                    label: const Text('获取官方模型列表'),
+                  ),
               ],
             ),
             if (modelProfiles.isEmpty)
@@ -1395,8 +1922,7 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
       children: [
         const SettingsSectionHeader(
           title: '默认模型设置',
-          subtitle:
-              '优先级：当前翻译页临时选择 → 各场景默认模型 → 全局默认模型；未单独绑定时自动使用首个已配置模型；额度耗尽切换备用模型仍需每次确认。',
+          subtitle: '优先级：当前翻译页临时选择 → 各场景默认模型 → 全局默认模型；未单独绑定时自动使用首个已配置模型；额度耗尽切换备用模型仍需每次确认。',
         ),
         for (final slot in [
           'default',
@@ -1463,9 +1989,8 @@ final class ScenarioRoutesPanel extends ConsumerWidget {
                 SettingsController.validateRoutes(settings.routes, providers);
                 ref.read(settingsControllerProvider.notifier).save();
               } on FormatException catch (error) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(error.message)));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(error.message)));
               }
             },
             child: const Text('保存默认模型'),

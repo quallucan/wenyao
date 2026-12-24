@@ -6,6 +6,8 @@ final class ColorTokens extends ThemeExtension<ColorTokens> {
     required this.canvas,
     required this.surface,
     required this.elevated,
+    required this.menuSurface,
+    required this.menuBorder,
     required this.subtle,
     required this.hover,
     required this.selected,
@@ -40,6 +42,8 @@ final class ColorTokens extends ThemeExtension<ColorTokens> {
   final Color canvas;
   final Color surface;
   final Color elevated;
+  final Color menuSurface;
+  final Color menuBorder;
   final Color subtle;
   final Color hover;
   final Color selected;
@@ -73,10 +77,12 @@ final class ColorTokens extends ThemeExtension<ColorTokens> {
   static const light = ColorTokens(
     canvas: Color(0xFFF5F7FA),
     surface: Color(0xFFFFFFFF),
-    elevated: Color(0xFFFFFFFF),
+    elevated: Color(0xFFF9FBFD),
+    menuSurface: Color(0xFFEAF1F8),
+    menuBorder: Color(0xFF889EB5),
     subtle: Color(0xFFEEF2F6),
-    hover: Color(0xFFE8EEF4),
-    selected: Color(0xFFE2ECF6),
+    hover: Color(0xFFD9E6F2),
+    selected: Color(0xFFCBE0F5),
     textPrimary: Color(0xFF17202A),
     textSecondary: Color(0xFF526170),
     textTertiary: Color(0xFF718096),
@@ -98,7 +104,7 @@ final class ColorTokens extends ThemeExtension<ColorTokens> {
     privacyRemoteFg: Color(0xFF405F9E),
     privacyRemoteBg: Color(0xFFEDF1FB),
     borderDefault: Color(0xFFD7E0E8),
-    borderStrong: Color(0xFFB7C4D0),
+    borderStrong: Color(0xFFA8B8C8),
     divider: Color(0xFFE5EBF0),
     focusRing: Color(0xFF397DBA),
     selection: Color(0xFFC9DDF1),
@@ -109,9 +115,11 @@ final class ColorTokens extends ThemeExtension<ColorTokens> {
     canvas: Color(0xFF10151B),
     surface: Color(0xFF171E26),
     elevated: Color(0xFF1E2732),
+    menuSurface: Color(0xFF263545),
+    menuBorder: Color(0xFF667F99),
     subtle: Color(0xFF131A22),
-    hover: Color(0xFF23303D),
-    selected: Color(0xFF243A4E),
+    hover: Color(0xFF32465B),
+    selected: Color(0xFF36526E),
     textPrimary: Color(0xFFE7EDF3),
     textSecondary: Color(0xFFAAB7C4),
     textTertiary: Color(0xFF8292A3),
@@ -133,7 +141,7 @@ final class ColorTokens extends ThemeExtension<ColorTokens> {
     privacyRemoteFg: Color(0xFF9FB8EA),
     privacyRemoteBg: Color(0xFF202C45),
     borderDefault: Color(0xFF33414F),
-    borderStrong: Color(0xFF506174),
+    borderStrong: Color(0xFF56697E),
     divider: Color(0xFF283440),
     focusRing: Color(0xFF9CC8F2),
     selection: Color(0xFF36536D),

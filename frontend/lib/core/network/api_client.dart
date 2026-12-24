@@ -383,6 +383,27 @@ class ApiClient {
   Future<ModelsResponse> providerModels(String providerId) =>
       _json('GET', '/providers/$providerId/models', ModelsResponse.fromJson);
 
+  Future<LocalRuntimeStatus> localRuntimeStatus() =>
+      _json('GET', '/local-runtime/status', LocalRuntimeStatus.fromJson);
+  Future<GgufInspectResponse> inspectGguf(String modelPath) => _json(
+    'POST',
+    '/local-runtime/inspect-gguf',
+    GgufInspectResponse.fromJson,
+    body: {'model_path': modelPath},
+  );
+  Future<LocalRuntimeStatus> loadLocalModel(
+    String providerId, {
+    String? modelId,
+  }) => _json(
+    'POST',
+    '/local-runtime/load',
+    LocalRuntimeStatus.fromJson,
+    body: {'provider_id': providerId, if (modelId != null) 'model_id': modelId},
+    options: context.options(receiveTimeout: const Duration(seconds: 150)),
+  );
+  Future<LocalRuntimeStatus> unloadLocalModel() =>
+      _json('POST', '/local-runtime/unload', LocalRuntimeStatus.fromJson);
+
   Future<SettingsDto> settings() =>
       _json('GET', '/settings', SettingsDto.fromJson);
   Future<SettingsDto> patchSettings(SettingsPatch patch) =>

@@ -1,7 +1,7 @@
 name: ai_translator
 description: 文鳐 — 面向物理学与人工智能科研的大语言模型学术翻译与词典工作台。
 publish_to: none
-version: 0.1.0-alpha2+2
+version: 0.1.0-alpha3+3
 
 environment:
   sdk: ^3.14.0-41.0.dev

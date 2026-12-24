@@ -186,18 +186,18 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
                                         '文鳐',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.titleMedium,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
                                       ),
                                       Text(
                                         session.health?.appVersion ??
-                                            '0.1.0-alpha2',
+                                            '0.1.0-alpha3',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.labelSmall,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall,
                                       ),
                                     ],
                                   ),
@@ -206,7 +206,7 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
                             )
                           : Tooltip(
                               message:
-                                  '文鳐 ${session.health?.appVersion ?? '0.1.0-alpha2'}',
+                                  '文鳐 ${session.health?.appVersion ?? '0.1.0-alpha3'}',
                               child: Image.asset(
                                 'assets/icons/app_icon.png',
                                 width: 36,
@@ -383,7 +383,7 @@ final class TopStatusBar extends ConsumerWidget {
                   builder: (dialogContext) => AlertDialog(
                     title: Text('文鳐 · 后端诊断（$healthLabel）'),
                     content: SelectableText(
-                      '版本 ${session.health?.appVersion ?? '0.1.0-alpha2'}\n'
+                      '版本 ${session.health?.appVersion ?? '0.1.0-alpha3'}\n'
                       'API ${session.health?.apiVersion ?? '-'}\n'
                       'DB ${session.health?.db ?? '-'}\nTypst ${session.health?.typstAvailable ?? false}\n'
                       '信任域 ${session.trustDomainKey}',

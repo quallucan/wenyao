@@ -7,11 +7,109 @@ enum AdapterType {
   gemini,
   mistral_ocr,
   mineru_ocr,
+  llama_cpp_local,
 }
 
 enum ProxyMode { direct, system, manual }
 
+enum LocalDeviceMode { auto, gpu, cpu }
+
 enum ModelOrigin { remote, configured, both }
+
+int _signedIntValue(Object? value, [String field = 'value']) {
+  if (value is! int || value < -9007199254740991 || value > 9007199254740991) {
+    throw FormatException('$field must be a safe integer');
+  }
+  return value;
+}
+
+final class LocalEngineConfig extends JsonDto {
+  const LocalEngineConfig({
+    required this.modelPath,
+    this.mmprojPath,
+    this.deviceMode = LocalDeviceMode.auto,
+    this.deviceId,
+    this.nGpuLayers = -1,
+    this.ctxSize = 8192,
+    this.threads,
+    this.idleUnloadMinutes = 15,
+  });
+
+  final String modelPath;
+  final String? mmprojPath;
+  final LocalDeviceMode deviceMode;
+  final String? deviceId;
+  final int nGpuLayers;
+  final int ctxSize;
+  final int? threads;
+  final int idleUnloadMinutes;
+
+  factory LocalEngineConfig.fromJson(Json json) {
+    checkKeys(
+      json,
+      required: {'model_path'},
+      optional: {
+        'mmproj_path',
+        'device_mode',
+        'device_id',
+        'n_gpu_layers',
+        'ctx_size',
+        'threads',
+        'idle_unload_minutes',
+      },
+    );
+    return LocalEngineConfig(
+      modelPath: stringValue(json['model_path']),
+      mmprojPath: nullableString(json['mmproj_path']),
+      deviceMode: json['device_mode'] == null
+          ? LocalDeviceMode.auto
+          : enumValue(json['device_mode'], LocalDeviceMode.values),
+      deviceId: nullableString(json['device_id']),
+      nGpuLayers: json['n_gpu_layers'] == null
+          ? -1
+          : _signedIntValue(json['n_gpu_layers'], 'n_gpu_layers'),
+      ctxSize: json['ctx_size'] == null ? 8192 : intValue(json['ctx_size']),
+      threads: nullableInt(json['threads']),
+      idleUnloadMinutes: json['idle_unload_minutes'] == null
+          ? 15
+          : intValue(json['idle_unload_minutes']),
+    );
+  }
+
+  LocalEngineConfig copyWith({
+    String? modelPath,
+    Object? mmprojPath = undefined,
+    LocalDeviceMode? deviceMode,
+    Object? deviceId = undefined,
+    int? nGpuLayers,
+    int? ctxSize,
+    Object? threads = undefined,
+    int? idleUnloadMinutes,
+  }) => LocalEngineConfig(
+    modelPath: modelPath ?? this.modelPath,
+    mmprojPath: mmprojPath == undefined
+        ? this.mmprojPath
+        : mmprojPath as String?,
+    deviceMode: deviceMode ?? this.deviceMode,
+    deviceId: deviceId == undefined ? this.deviceId : deviceId as String?,
+    nGpuLayers: nGpuLayers ?? this.nGpuLayers,
+    ctxSize: ctxSize ?? this.ctxSize,
+    threads: threads == undefined ? this.threads : threads as int?,
+    idleUnloadMinutes: idleUnloadMinutes ?? this.idleUnloadMinutes,
+  );
+
+  @override
+  Json toJson() => {
+    'model_path': modelPath,
+    'mmproj_path': mmprojPath,
+    'device_mode': deviceMode.name,
+    'device_id': deviceId,
+    'n_gpu_layers': nGpuLayers,
+    'ctx_size': ctxSize,
+    'threads': threads,
+    'idle_unload_minutes': idleUnloadMinutes,
+  };
+}
 
 final class ProxyConfig extends JsonDto {
   const ProxyConfig({this.mode = ProxyMode.direct, this.url});
@@ -222,6 +320,7 @@ final class ProviderWrite extends ProviderBase {
     super.models,
     this.apiKey = undefined,
     this.headers = undefined,
+    this.localEngine = undefined,
   });
 
   /// [undefined] preserves a secret, null clears it, and a string replaces it.
@@ -229,6 +328,9 @@ final class ProviderWrite extends ProviderBase {
 
   /// [undefined] preserves headers, {} clears all, and a map replaces all.
   final Object? headers;
+
+  /// [undefined] preserves the local engine configuration.
+  final Object? localEngine;
   String? get apiKeyValue => apiKey == undefined ? null : apiKey as String?;
   Map<String, String>? get headersValue =>
       headers == undefined ? null : (headers as Map<String, String>?);
@@ -244,6 +346,7 @@ final class ProviderWrite extends ProviderBase {
         'models',
         'api_key',
         'headers',
+        'local_engine',
       },
     );
     final base = ProviderBase.fromJson({
@@ -264,6 +367,9 @@ final class ProviderWrite extends ProviderBase {
       headers: json.containsKey('headers')
           ? _headers(json['headers'])
           : undefined,
+      localEngine: json['local_engine'] == null
+          ? (json.containsKey('local_engine') ? null : undefined)
+          : LocalEngineConfig.fromJson(jsonMap(json['local_engine'])),
     );
   }
   static Map<String, String>? _headers(Object? value) {
@@ -283,6 +389,7 @@ final class ProviderWrite extends ProviderBase {
     List<ModelProfile>? models,
     Object? apiKey = undefined,
     Object? headers = undefined,
+    Object? localEngine = undefined,
   }) => ProviderWrite(
     name: name ?? this.name,
     adapterType: adapterType ?? this.adapterType,
@@ -293,6 +400,7 @@ final class ProviderWrite extends ProviderBase {
     models: models ?? this.models,
     apiKey: apiKey == undefined ? this.apiKey : apiKey,
     headers: headers == undefined ? this.headers : headers,
+    localEngine: localEngine == undefined ? this.localEngine : localEngine,
   );
 
   @override
@@ -300,6 +408,8 @@ final class ProviderWrite extends ProviderBase {
     ...super.toJson(),
     if (apiKey != undefined) 'api_key': apiKey,
     if (headers != undefined) 'headers': headers,
+    if (localEngine != undefined)
+      'local_engine': (localEngine as LocalEngineConfig?)?.toJson(),
   };
 }
 
@@ -317,12 +427,14 @@ final class ProviderDto extends ProviderBase {
     this.keyLast4,
     required this.headerNames,
     required this.createdAt,
+    this.localEngine,
   });
   final String providerId;
   final bool hasApiKey;
   final String? keyLast4;
   final List<String> headerNames;
   final DateTime createdAt;
+  final LocalEngineConfig? localEngine;
 
   factory ProviderDto.fromJson(Json json) {
     checkKeys(
@@ -335,6 +447,7 @@ final class ProviderDto extends ProviderBase {
         'header_names',
         'created_at',
       },
+      optional: {'local_engine'},
     );
     final base = ProviderBase.fromJson({
       for (final key in ProviderBase.baseKeys) key: json[key],
@@ -352,6 +465,9 @@ final class ProviderDto extends ProviderBase {
       keyLast4: nullableString(json['key_last4']),
       headerNames: stringList(json['header_names']),
       createdAt: dateTimeValue(json['created_at']),
+      localEngine: json['local_engine'] == null
+          ? null
+          : LocalEngineConfig.fromJson(jsonMap(json['local_engine'])),
     );
   }
 
@@ -368,6 +484,7 @@ final class ProviderDto extends ProviderBase {
     Object? keyLast4 = undefined,
     List<String>? headerNames,
     DateTime? createdAt,
+    Object? localEngine = undefined,
   }) => ProviderDto(
     name: name ?? this.name,
     adapterType: adapterType ?? this.adapterType,
@@ -381,6 +498,9 @@ final class ProviderDto extends ProviderBase {
     keyLast4: keyLast4 == undefined ? this.keyLast4 : keyLast4 as String?,
     headerNames: headerNames ?? this.headerNames,
     createdAt: createdAt ?? this.createdAt,
+    localEngine: localEngine == undefined
+        ? this.localEngine
+        : localEngine as LocalEngineConfig?,
   );
 
   @override
@@ -391,6 +511,7 @@ final class ProviderDto extends ProviderBase {
     'key_last4': keyLast4,
     'header_names': headerNames,
     'created_at': dateTimeJson(createdAt),
+    if (localEngine != null) 'local_engine': localEngine!.toJson(),
   };
 }
 
