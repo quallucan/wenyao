@@ -382,12 +382,31 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
     }
   }
 
-  Future<LocalRuntimeStatus?> loadLocalProvider(ProviderDto provider) async {
+  Future<GgufScanDirectoryResponse?> scanGgufDirectory(
+    String directoryPath,
+  ) async {
+    state = state.copyWith(localBusy: true, error: null);
+    try {
+      return await _client.scanGgufDirectory(directoryPath);
+    } catch (error) {
+      state = state.copyWith(error: _friendlyError(error));
+      return null;
+    } finally {
+      state = state.copyWith(localBusy: false, error: state.error);
+    }
+  }
+
+  Future<LocalRuntimeStatus?> loadLocalProvider(
+    ProviderDto provider, {
+    String? modelId,
+  }) async {
     state = state.copyWith(localBusy: true);
     try {
       final runtime = await _client.loadLocalModel(
         provider.providerId,
-        modelId: provider.models.isEmpty ? null : provider.models.first.modelId,
+        modelId:
+            modelId ??
+            (provider.models.isEmpty ? null : provider.models.first.modelId),
       );
       state = state.copyWith(localRuntime: runtime);
       return runtime;
