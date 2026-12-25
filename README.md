@@ -32,8 +32,8 @@
   - **连贯学术文档导出**：一键导出 **Markdown (`.md`)** 与内置 **Typst + MiTeX** 排版的 **PDF (`.pdf`)**，导出稿自动合并跨页正文、规整续编号参考文献，并将全部图注统一收纳至正文与参考文献之后的「图表说明」章节；
   - 支持断点续传、暂停/恢复、异常单块重译、上下文超限自动二分与标准模式回退。
 - **内置本地 GGUF 模型引擎（Offline `llama.cpp` Runtime）**：
-  - 内置经过 SHA-256 校验的 `llama.cpp` 本地推理引擎，用户直接导入本地 `.gguf` 模型文件即可完全离线运行词典、文本与文档翻译，无需额外安装 Ollama / LM Studio；
-  - 支持 **CPU / GPU（Vulkan / NVIDIA CUDA 12）** 自由切换与��显卡选择，导入前自动零加载解析 GGUF 元数据并估算显存/内存需求，支持按需显式加载、手动卸载及空闲自动释放显存。
+  - 内置经过 SHA-256 校验的 `llama.cpp` 本地推理引擎，支持直接配置**本地模型文件夹（自动递归解析文件夹内全部 `.gguf` 模型，也兼容单个 `.gguf` 文件）**，无需额外安装 Ollama / LM Studio；
+  - 支持多模型统一管理与顶部栏一键热切换、**CPU / GPU（Vulkan / NVIDIA CUDA 12）** 自由切换与多显卡选择、零加载解析 GGUF 元数据与显存估算、全局顶部栏一键卸载以及空闲自动释放显存。
 - **多提供商与隐私安全（Settings & Security）**：
   - 支持 OpenAI-Compatible、Anthropic、Gemini、DeepSeek、Kimi、Mistral OCR、MinerU OCR、本地 GGUF 引擎（`llama_cpp_local`）及外部本地服务（Ollama / vLLM），支持自动探测提供商返回的模型上下文长度；
   - **API Key 仅存入系统安全凭据库**（Windows Credential Manager / Linux Secret Service），不落盘明文，日志自动脱敏，支持远程后端与数据去向隐私标识。
@@ -61,10 +61,10 @@
 
 1. **选择安装包**：仅用云端模型、CPU 或 Intel/AMD GPU 请选 **标准安装版**；拥有 NVIDIA 独显并打算跑本地模型请选 **CUDA 安装版**。
 2. **获取 GGUF 模型**：从下方推荐的官方 HuggingFace 仓库下载 `.gguf` 权重文件至本地磁盘（建议使用纯英文/无特殊符号路径，如 `D:\Models\Qwen3-8B-Q4_K_M.gguf`）。
-3. **导入与配置**：
-   - 打开「设置 → 模型提供商 → 添加提供商」，适配器类型选择 **「本地 GGUF 模型（llama.cpp）」**；
-   - 点击选择文件或直接拖拽 `.gguf` 文件进入配置对话框，应用会毫秒级读取 GGUF 元数据（架构、量化精度、层数、训练上下文长度、思考模式支持）并自动估算显存占用与推荐运行设备；
-   - 按需选择 **运行设备（自动 / 仅 CPU / 指定 GPU）**、上下文长度（默认 4096–8192）与空闲自动卸载时间（默认 15 分钟），保存后点击「测试连接」或直接前往词典/文本/文档页使用。
+3. **导入模型文件夹与配置**：
+   - 打开「设置 → 模型提供商 → 新增 Provider」，选择 **「内置 llama.cpp 本地模型（GGUF 模型文件夹 / 单文件）」**；
+   - 点击 **「选择模型文件夹」**（或直接拖入存放 `.gguf` 的文件夹；也兼容选择单个 `.gguf` 文件），应用会安全递归扫描文件夹下全部 `.gguf` 模型（自动忽略 `mmproj` 视觉投影与多分片副文件），毫秒级解析每个模型的架构、量化精度、显存占用与思考模式支持并列出供勾选；
+   - 按需选择 **运行设备（自动 / 仅 CPU / 指定 GPU）**、上下文长度（默认 4096–8192）与空闲自动卸载时间（默认 15 分钟），保存后即可在顶部栏自由切换文件夹中的任意本地模型（自动热切换后端推理进程）；后续向文件夹放入新下载的 `.gguf` 模型后，点击「拉取模型」或「扫描 / 解析模型」即可自动识别新增模型。
 4. **显存与电源提示**：
    - 笔记本电脑在插电「高性能 / 均衡」电源模式下 GPU 加速效果最佳；若处于省电/电池模式导致独显锁频，可在设置中临时切回 **仅 CPU** 或选择集成显卡。
    - 翻译完成后，可随时点击界面**顶部状态栏的「卸载本地模型」按钮**（或在设置页提供商顶部栏点击「一键卸载本地模型」）立即释放显存与内存，或等待空闲超时自动卸载。
@@ -115,7 +115,7 @@
 wenyao/
 ├── frontend/              # Flutter Desktop 前端（Windows & Linux, Riverpod + GoRouter）
 ├── backend/               # FastAPI + SQLAlchemy (SQLite) + PyMuPDF + Typst/MiTeX + llama.cpp Sidecar 后端
-├── shared/                # 跨端共享契约：openapi.yaml（42 端点）、languages.json（138 语种）
+├── shared/                # 跨端共享契约：openapi.yaml（43 端点）、languages.json（138 语种）
 ├── packaging/             # 双形态安装版打包脚本与图标资源（Windows Standard/CUDA Setup, Linux Standard/CUDA .deb）
 ├── docs/design/           # 总体规划、后端设计与前端架构设计文档
 ├── tests/                 # 端到端验证与本地实测脚本

@@ -10,7 +10,7 @@ All notable changes to **文鳐 (Wenyao)** are documented in this file.
 
 #### 1. 内置本地 GGUF 模型引擎（`llama.cpp` CPU / GPU 离线推理）
 - **零外部依赖离线运行**：内置经 SHA-256 清单校验的 `llama.cpp`（`b13689`）`llama-server` 运行时，直接导入本机 `.gguf` 模型即可完全离线执行词典查询、文本翻译与文档翻译（含 Markdown / Typst PDF 导出）。
-- **GGUF 零加载元数据探测与硬件感知**：新增 `/api/v1/local-runtime/{status,inspect-gguf,load,unload}` 四个管理端点（OpenAPI 扩展至 42 端点，100% 向后兼容既有 38 端点与全部错误码/SSE 契约），导入模型前毫秒级读取架构、量化精度、层数、上下文长度与思考能力并自动估算显存需求与推荐设备（自动优先独立显卡）。
+- **多模型文件夹自动扫描与热切换**：支持直接配置本地模型文件夹（兼容原有单 `.gguf` 文件配置），新增 `/api/v1/local-runtime/scan-directory`（连同 `/status`、`/inspect-gguf`、`/load`、`/unload` 共扩展 OpenAPI 至 43 端点，100% 向后兼容既有 38 端点与全部错误码/SSE 契约），安全递归解析目录内全部 `.gguf` 模型元数据与显存需求（自动过滤 `mmproj` 与多分片副文件、跳过损坏文件），单个本地 Provider 可管理全部模型并在顶部栏一键热切换，后续目录新增 `.gguf` 可通过「拉取模型 / 扫描」自动发现。
 - **CPU / GPU 灵活切换与一键卸载**：支持 `auto` / `cpu` / `gpu` 模式与多显卡选择、按需加载、**全局顶部栏与设置页「一键卸载本地模型」按钮**立即释放显存/内存，以及空闲超时自动卸载；通过 Windows Job Object / Linux 进程组确保应用关闭时无僵尸进程残留。
 - **小模型指令遵从与防复读专项优化**：针对 `llama_cpp_local` 本地引擎自动启用分流精简的多轮 Few-Shot 提示词（自动区分 A1/A2 与翻译方向、去除尖括号占位符与空槽噪声）及 `top_p=0.9` / `frequency_penalty=0.25` 防复读采样，并完整保留云端大模型的 `research-v1` 提示词契约；同时统一适配混合思考 GGUF 模型（如 MiniCPM 5、Qwen3/Qwen3.5）的 `enable_thinking` 参数与流式 `<think>...</think>` 剥离。
 
