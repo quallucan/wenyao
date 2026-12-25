@@ -197,7 +197,8 @@ class TranslationService:
                 raw, task, settings, body.source_language, snapshot.revision
             )
             mode = body.translation_mode or settings.translation_mode
-            prompt = self.assembler.assemble(
+            assemble = self.assembler.for_adapter(snapshot.provider.adapter_type)
+            prompt = assemble(
                 task,
                 raw,
                 mode=mode,
@@ -214,7 +215,7 @@ class TranslationService:
                 route=route,
                 profile=profile,
                 system=prompt.system,
-                messages=[prompt.user],
+                messages=prompt.messages,
                 task_type=task,
                 request_id=job.rid,
                 stream=profile.supports_stream and profile.stream_enabled,

@@ -280,7 +280,8 @@ class Jobs:
             "retry_chunk_id": None,
             "previous_status": None,
         }
-        prompt = PromptAssembler().assemble(
+        assemble = PromptAssembler().for_adapter(lease.provider.adapter_type)
+        prompt = assemble(
             "document",
             "",
             mode=cfg["mode"],

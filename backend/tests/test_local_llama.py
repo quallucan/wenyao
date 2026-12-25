@@ -20,6 +20,7 @@ from app.core.errors import AppError, ErrorCode
 from app.llm.local import hardware, runtime_manager
 from app.llm.local.gguf_inspector import inspect_gguf
 from app.llm.local.runtime_manager import RuntimeManager
+from app.prompts.assembler import PromptAssembler
 from app.prompts.sanitizer import StreamingFormatSanitizer
 
 LOCAL = BASE + "/local-runtime"
@@ -284,6 +285,14 @@ def test_managed_stream_uses_private_endpoint_and_template(client, processes, pr
         payload = json.loads(request.content)
         assert not {"thinking", "reasoning_effort"} & payload.keys()
         assert payload["min_p"] == 0.0
+        assert payload["top_p"] == 0.9
+        assert payload["frequency_penalty"] == 0.25
+        assert "repeat_penalty" not in payload
+        expected = PromptAssembler().assemble_local("text", "Spin.")
+        assert payload["messages"] == [
+            {"role": "system", "content": expected.system},
+            *[{"role": m.role, "content": m.content} for m in expected.messages],
+        ]
         calls.append(payload["chat_template_kwargs"])
         return sse(
             choice("<thin"),
@@ -355,6 +364,165 @@ def test_document_local_budget_and_concurrency(client, provider, monkeypatch):
     assert result.status_code == 202, result.text
     assert "event: done" in client.get(doc + "/stream").text
     assert budgets == [1200] and concurrency == [1]
+    probe, chunk_req = model.prompts
+    expected = PromptAssembler().assemble_local("document", "Body", probe=True)
+    assert probe.system == expected.system and probe.messages == expected.messages
+    expected = PromptAssembler().assemble_local("document", "Body", source="en", target="zh")
+    assert chunk_req.system == expected.system and chunk_req.messages == expected.messages
+
+
+@pytest.mark.parametrize("adapter", ["openai_compatible", "anthropic", "gemini"])
+def test_cloud_service_prompts(client, monkeypatch, adapter):
+    from test_document_jobs_api import Model
+
+    model = Model()
+
+    async def execute(snapshot, attempt, **kwargs):
+        return await attempt(model)
+
+    monkeypatch.setattr(client.app.state.container.gateway, "execute", execute)
+    response = client.post(
+        PROVIDERS,
+        json={
+            "name": adapter,
+            "adapter_type": adapter,
+            "is_local": False,
+            "base_url": "https://example.invalid/v1",
+            "api_key": "mock-only",
+            "models": [
+                {
+                    "model_id": "demo",
+                    "context_window": 8192,
+                    "max_tokens": 1024,
+                    "supports_stream": False,
+                    "stream_enabled": False,
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    route = {"provider_id": response.json()["provider_id"], "model_id": "demo"}
+    response = client.post(
+        BASE + "/translate/text",
+        headers=headers(),
+        json={
+            **route,
+            "query": "Body",
+            "stream": False,
+        },
+    )
+    assert response.status_code == 200, response.text
+    uploaded = client.post(BASE + "/documents", files={"file": ("sample.md", b"Body")})
+    doc = BASE + "/documents/" + uploaded.json()["doc_id"]
+    result = client.post(doc + "/translate", headers=headers(), json={"model_override": route})
+    assert result.status_code == 202, result.text
+    assert "event: done" in client.get(doc + "/stream").text
+    assembler = PromptAssembler()
+    assert assembler.version == "research-v1"
+    expected = [
+        assembler.assemble("text", "Body"),
+        assembler.assemble("document", "Body", probe=True),
+        assembler.assemble("document", "Body", source="en", target="zh"),
+    ]
+    for request, prompt in zip(model.prompts, expected, strict=True):
+        assert len(prompt.layers) == 6 and request.system == prompt.system
+        assert request.messages == [prompt.user]
+
+
+def compact(task, raw, **options):
+    prompt = PromptAssembler().assemble_local(task, raw, **options)
+    assert "<" not in prompt.system and "[]" not in prompt.system
+    assert "代码围栏" in prompt.system
+    assert [m.role for m in prompt.messages] == ["user", "assistant"] * (
+        len(prompt.history) // 2
+    ) + ["user"]
+    assert prompt.messages[-1] == prompt.user
+    return prompt
+
+
+@pytest.mark.parametrize(
+    "raw,source,suffix",
+    [
+        ("spin", "auto", None),
+        ("食べる", "auto", None),
+        ("波동", "auto", None),
+        ("波", "ja", None),
+        ("spin（日语）", "auto", "日语"),
+    ],
+)
+def test_compact_a1(raw, source, suffix):
+    prompt = compact("word", raw, source=source, suffix=suffix)
+    assert prompt.user.content == raw and "可能的翻译" not in prompt.system
+    assert [m.content for m in prompt.history[::2]] == ["eigenvalue", "Welle"]
+    assert prompt.history[1].content.startswith("【英语】eigenvalue\n/")
+    assert prompt.history[3].content.startswith("【德语】Welle\n/")
+    override = compact("word", raw, source=source, suffix=suffix, target="日语")
+    assert not override.history and "释义必须用日语" in override.system
+
+
+def test_compact_a2():
+    auto = compact("word", "量子")
+    assert len(auto.history) == 2 and auto.history[1].content.startswith("本征态 -> 【英语】")
+    assert "**释义**" not in auto.system
+    ja = compact("word", "量子 (日语)", suffix="日语")
+    assert ja.user.content == "量子" and "koyū jōtai" in ja.history[1].content
+    fr = compact("word", "量子（日语）", suffix="日语", target="法语")
+    assert fr.history == auto.history and "「量子」" in fr.user.content
+    assert "「法语」，不要输出英语" in fr.user.content
+    assert compact("word", "AI", source="ZH-CN").history == auto.history
+
+
+def test_compact_text_directions_and_context():
+    zh = compact("text", "这是量子。")
+    assert zh.user.content == "请翻译为英语：\n这是量子。"
+    assert zh.history[1].content == "【英语】 Quantum decoherence limits the lifetime of qubits."
+    assert "【法语】" in compact("text", "这是量子。(法语)", suffix="法语").system
+    for raw in ("Spin.", "La matière."):
+        prompt = compact("text", raw, extra="ignored", terms=[{"source": "absent"}])
+        assert prompt.user.content == "请将以下外语翻译为简体中文：\n" + raw
+        assert prompt.history[1].content.startswith("【英语】")
+        assert prompt.history[3].content.startswith("【法语】")
+        assert all(s not in prompt.system for s in ("术语", "ignored", "逐个", "注："))
+    fr = compact(
+        "text",
+        "Spin. ID1",
+        target="法语",
+        mode="general",
+        protected_ids=["ID1"],
+        terms=[{"source": "Spin", "target": "旋量"}],
+    )
+    assert fr.user.content == "请将以下文本翻译为法语：\nSpin. ID1"
+    assert fr.history[1].content.startswith("【英语 -> 法语】 ")
+    assert all(s in fr.system for s in ("旋量", "ID1", "通顺自然"))
+
+
+def test_compact_document():
+    probe = compact("document", "Body", probe=True)
+    assert json.loads(probe.history[1].content) == {
+        "source": "英语",
+        "target": "中文",
+        "uncertainty": None,
+    }
+    empty = compact("document", "Body", mode="custom", extra="  ", retry_prompt=" ")
+    assert not empty.history and "Markdown" in empty.system
+    assert all(s not in empty.system for s in ("auto", "偏好", "章节路径", "前文译句"))
+    chunk = compact(
+        "document",
+        "Body ID1",
+        mode="custom",
+        extra="简明",
+        target="法语",
+        section_path=["目录"],
+        previous_sentences=["omit", "First", "Second"],
+        retry_prompt="重写",
+        protected_ids=["ID1"],
+        memory=[{"source": "Body", "target": "正文译法"}],
+    )
+    assert all(
+        s in chunk.system
+        for s in ("简明", "法语", "目录", "First", "Second", "重写", "ID1", "正文译法")
+    )
+    assert "omit" not in chunk.system
 
 
 def _snapshot(provider, **options):
