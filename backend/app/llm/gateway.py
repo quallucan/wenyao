@@ -1,4 +1,6 @@
+import asyncio
 from contextlib import AsyncExitStack
+from pathlib import Path
 
 from app.api.schemas.common import Warning
 from app.api.schemas.preferences import ModelItem, Models
@@ -7,6 +9,8 @@ from app.platform.secrets import Credentials
 from app.services.preferences import ProviderLease
 
 from .adapters import ADAPTERS
+from .adapters.base import ModelDiscoveryResult
+from .local.gguf_inspector import scan_gguf_directory
 
 
 class Gateway:
@@ -59,6 +63,21 @@ class Gateway:
                 adapter = ADAPTERS[kind](snapshot.provider, Credentials(), None, self.clock)
                 found = await adapter.list_models()
                 remote = set()
+                engine = snapshot.local_engine
+                if engine and Path(engine.model_path).suffix.lower() != ".gguf":
+                    try:
+                        scanned = await asyncio.to_thread(
+                            scan_gguf_directory, engine.model_path, None
+                        )
+                    except AppError:
+                        found = ModelDiscoveryResult(
+                            models=[], supported=False, limits=found.limits
+                        )
+                    else:
+                        for item in scanned.items:
+                            remote.add(item.model_id)
+                            ctx = item.recommended_ctx_size
+                            found.limits[item.model_id] = (ctx, max(1024, min(4096, ctx // 2)))
             else:
                 found = await self.execute(snapshot, lambda adapter: adapter.list_models())
                 remote = set(found.models)

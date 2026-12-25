@@ -149,7 +149,7 @@ def test_openapi(app):
     assert set(viewer["responses"]["200"]["content"]) == {"image/png"}
     assert "pages" in models["Detail"]["properties"]
     assert {"page_count", "has_source_pdf"} <= models["Overview"]["properties"].keys()
-    assert streams == 3 and len(ids) == 42
+    assert streams == 3 and len(ids) == 43
     assert schema["info"]["version"] == "0.1.0-alpha3"
     assert "requestBody" not in schema["paths"]["/api/v1/local-runtime/unload"]["post"]
     assert "local_engine" not in models["BundleProvider"]["properties"]

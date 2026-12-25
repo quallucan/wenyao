@@ -59,6 +59,21 @@ class GgufInspectResponse(DTO):
     recommended_gpu_layers: int = Field(ge=-1, le=999)
 
 
+class GgufScanDirectoryRequest(DTO):
+    directory_path: Annotated[str, Field(min_length=1, max_length=2048)]
+
+
+class GgufScanDirectoryItem(GgufInspectResponse):
+    model_id: Name
+    relative_path: NonEmpty
+
+
+class GgufScanDirectoryResponse(DTO):
+    directory_path: NonEmpty
+    items: list[GgufScanDirectoryItem]
+    skipped_files: list[NonEmpty]
+
+
 class LocalModelLoadRequest(DTO):
     provider_id: U
     model_id: Name | None = None

@@ -6,7 +6,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 
-from app.core.errors import AppError, ErrorCode
+from app.core.errors import AppError, ErrorCode, invalid
 
 DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$) *(?:\..*)?")
 
@@ -42,8 +42,7 @@ def _remote(path):
     return False
 
 
-@contextmanager
-def open_local(name, limit):
+def local_stat(name: str) -> tuple[Path, os.stat_result]:
     denied = AppError(ErrorCode.E_AUTH_FORBIDDEN)
     path = Path(name)
     if (
@@ -65,6 +64,31 @@ def open_local(name, limit):
                 or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
             ):
                 raise denied
+        return path, before
+    except (OSError, ValueError, OverflowError):
+        raise denied from None
+
+
+def validate_local_dir(name: str) -> Path:
+    path, before = local_stat(name)
+    denied = AppError(ErrorCode.E_AUTH_FORBIDDEN)
+    try:
+        if path.resolve(strict=True) != path:
+            raise denied
+    except (OSError, ValueError, RuntimeError):
+        raise denied from None
+    if stat.S_ISREG(before.st_mode):
+        raise invalid("directory_path")
+    if not stat.S_ISDIR(before.st_mode):
+        raise denied
+    return path
+
+
+@contextmanager
+def open_local(name, limit):
+    denied = AppError(ErrorCode.E_AUTH_FORBIDDEN)
+    path, before = local_stat(name)
+    try:
         if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
             raise denied
         with path.open("rb") as f:

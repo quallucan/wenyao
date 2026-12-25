@@ -11,14 +11,18 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from app.api.schemas.local_runtime import ComputeDeviceDto, LocalRuntimeStatus
+from app.api.schemas.local_runtime import (
+    ComputeDeviceDto,
+    GgufScanDirectoryResponse,
+    LocalRuntimeStatus,
+)
 from app.api.schemas.preferences import LocalEngineConfig
 from app.core.errors import AppError, invalid
 from app.core.errors import ErrorCode as E
 from app.platform.process import job_object
 
 from . import hardware
-from .gguf_inspector import inspect_gguf
+from .gguf_inspector import inspect_gguf, resolve_model_file, scan_gguf_directory
 
 if TYPE_CHECKING:
     import httpx
@@ -58,12 +62,14 @@ def _device(config, devices):
     return selected
 
 
-def _arguments(binary, model: _Model, gpu: ComputeDeviceDto | None, threads, port, key):
+def _arguments(
+    binary, model: _Model, resolved_path, gpu: ComputeDeviceDto | None, threads, port, key
+):
     config = model.config
     args = [
         str(binary),
         "-m",
-        config.model_path,
+        str(resolved_path),
         "--alias",
         model.model_id,
         "--host",
@@ -125,6 +131,10 @@ class RuntimeManager:
         device = hardware.recommend_device((await self._hardware()).devices)
         return await asyncio.to_thread(inspect_gguf, path, device)
 
+    async def scan_directory(self, path: str) -> GgufScanDirectoryResponse:
+        device = hardware.recommend_device((await self._hardware()).devices)
+        return await asyncio.to_thread(scan_gguf_directory, path, device)
+
     async def status(self):
         info = await self._hardware()
         memory = await asyncio.to_thread(hardware.system_memory)
@@ -177,13 +187,13 @@ class RuntimeManager:
                 await asyncio.sleep(0.2)
             raise OSError("llama-server startup failed")
 
-    async def _launch(self, binary, model, gpu, threads):
+    async def _launch(self, binary, model, resolved_path, gpu, threads):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         endpoint = Endpoint(f"http://127.0.0.1:{port}/v1", secrets.token_hex(32))
         self._proc = await asyncio.create_subprocess_exec(
-            *_arguments(binary, model, gpu, threads, port, endpoint.api_key),
+            *_arguments(binary, model, resolved_path, gpu, threads, port, endpoint.api_key),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             **hardware.process_options(binary),
@@ -212,12 +222,14 @@ class RuntimeManager:
                     os.killpg(proc.pid, signal.SIGKILL)
             await proc.wait()
 
-    async def _start(self, model, info, device):
+    async def _start(self, model, resolved_path, info, device):
         memory = await asyncio.to_thread(hardware.system_memory)
         for gpu in [device, None] if device and model.config.device_mode == "auto" else [device]:
             self._gpu = gpu
             try:
-                return await self._launch(info.binary, model, gpu, memory["cpu_physical_cores"])
+                return await self._launch(
+                    info.binary, model, resolved_path, gpu, memory["cpu_physical_cores"]
+                )
             except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
                 await self._kill()
                 if self._closed or not gpu or model.config.device_mode != "auto":
@@ -237,7 +249,9 @@ class RuntimeManager:
             raise AppError(E.E_SYSTEM_CONFLICT)
         info = await self._hardware()
         device = _device(model.config, info.devices)
-        metadata = await asyncio.to_thread(inspect_gguf, model.config.model_path, device)
+        resolved_path, metadata = await asyncio.to_thread(
+            resolve_model_file, model.config.model_path, model.model_id, device
+        )
         if model.config.mmproj_path:
             await asyncio.to_thread(inspect_gguf, model.config.mmproj_path)
         await self._stop()
@@ -246,7 +260,7 @@ class RuntimeManager:
         try:
             if not info.binary:
                 raise AppError(E.E_LLM_UPSTREAM_5XX)
-            self._endpoint = await self._start(model, info, device)
+            self._endpoint = await self._start(model, resolved_path, info, device)
             self._state = "ready"
             return self._endpoint
         except asyncio.CancelledError:
