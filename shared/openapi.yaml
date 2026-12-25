@@ -7873,6 +7873,169 @@ paths:
           pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
           format: uuid
           title: Request Id
+  /api/v1/local-runtime/scan-directory:
+    post:
+      summary: Scan Directory
+      operationId: post_local-runtime_scan-directory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GgufScanDirectoryRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GgufScanDirectoryResponse'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '404':
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '405':
+          description: Method Not Allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '406':
+          description: Not Acceptable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '413':
+          description: Content Too Large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '415':
+          description: Unsupported Media Type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '422':
+          description: Unprocessable Content
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '500':
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+        '503':
+          description: Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+          headers:
+            X-Request-Id:
+              schema:
+                type: string
+                pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+                format: uuid
+                title: Request Id
+      parameters:
+      - name: X-Request-Id
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          format: uuid
+          title: Request Id
   /api/v1/local-runtime/load:
     post:
       summary: Load
@@ -9042,6 +9205,158 @@ components:
       - recommended_device_mode
       - recommended_gpu_layers
       title: GgufInspectResponse
+    GgufScanDirectoryItem:
+      properties:
+        file_name:
+          type: string
+          minLength: 1
+          title: File Name
+        file_path:
+          type: string
+          minLength: 1
+          title: File Path
+        file_size_bytes:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: File Size Bytes
+        gguf_version:
+          type: integer
+          maximum: 3.0
+          minimum: 2.0
+          title: Gguf Version
+        architecture:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[^\p{Cc}]+$
+          title: Architecture
+        model_name:
+          type: string
+          minLength: 1
+          title: Model Name
+        size_label:
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
+          title: Size Label
+        quantization:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[^\p{Cc}]+$
+          title: Quantization
+        block_count:
+          anyOf:
+          - type: integer
+            maximum: 9007199254740991.0
+            minimum: 0.0
+          - type: 'null'
+          title: Block Count
+        training_context_length:
+          anyOf:
+          - type: integer
+            maximum: 9007199254740991.0
+            minimum: 0.0
+          - type: 'null'
+          title: Training Context Length
+        has_chat_template:
+          type: boolean
+          title: Has Chat Template
+        supports_thinking:
+          type: boolean
+          title: Supports Thinking
+        estimated_vram_mb:
+          type: integer
+          maximum: 9007199254740991.0
+          minimum: 0.0
+          title: Estimated Vram Mb
+        recommended_ctx_size:
+          type: integer
+          maximum: 131072.0
+          minimum: 1024.0
+          title: Recommended Ctx Size
+        recommended_device_mode:
+          type: string
+          enum:
+          - auto
+          - gpu
+          - cpu
+          title: Recommended Device Mode
+        recommended_gpu_layers:
+          type: integer
+          maximum: 999.0
+          minimum: -1.0
+          title: Recommended Gpu Layers
+        model_id:
+          type: string
+          maxLength: 128
+          minLength: 1
+          pattern: ^[^\p{Cc}]+$
+          title: Model Id
+        relative_path:
+          type: string
+          minLength: 1
+          title: Relative Path
+      additionalProperties: false
+      type: object
+      required:
+      - file_name
+      - file_path
+      - file_size_bytes
+      - gguf_version
+      - architecture
+      - model_name
+      - size_label
+      - quantization
+      - block_count
+      - training_context_length
+      - has_chat_template
+      - supports_thinking
+      - estimated_vram_mb
+      - recommended_ctx_size
+      - recommended_device_mode
+      - recommended_gpu_layers
+      - model_id
+      - relative_path
+      title: GgufScanDirectoryItem
+    GgufScanDirectoryRequest:
+      properties:
+        directory_path:
+          type: string
+          maxLength: 2048
+          minLength: 1
+          title: Directory Path
+      additionalProperties: false
+      type: object
+      required:
+      - directory_path
+      title: GgufScanDirectoryRequest
+    GgufScanDirectoryResponse:
+      properties:
+        directory_path:
+          type: string
+          minLength: 1
+          title: Directory Path
+        items:
+          items:
+            $ref: '#/components/schemas/GgufScanDirectoryItem'
+          type: array
+          title: Items
+        skipped_files:
+          items:
+            type: string
+            minLength: 1
+          type: array
+          title: Skipped Files
+      additionalProperties: false
+      type: object
+      required:
+      - directory_path
+      - items
+      - skipped_files
+      title: GgufScanDirectoryResponse
     Glossary:
       properties:
         name:

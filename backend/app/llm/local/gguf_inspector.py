@@ -2,13 +2,21 @@
 
 import math
 import re
+import stat
 import struct
+from collections import Counter
+from itertools import islice
 from pathlib import Path
 
-from app.api.schemas.local_runtime import ComputeDeviceDto, GgufInspectResponse
-from app.core.errors import invalid
+from app.api.schemas.local_runtime import (
+    ComputeDeviceDto,
+    GgufInspectResponse,
+    GgufScanDirectoryItem,
+    GgufScanDirectoryResponse,
+)
+from app.core.errors import AppError, ErrorCode, invalid
 from app.core.types import MAX_SAFE
-from app.platform.local_file import open_local
+from app.platform.local_file import local_stat, open_local, validate_local_dir
 
 _MIB = 1 << 20
 _STRING, _ARRAY = 8, 9
@@ -212,3 +220,95 @@ def inspect_gguf(model_path: str, device: ComputeDeviceDto | None = None) -> Ggu
             )
         except (KeyError, ValueError, OverflowError, TypeError, struct.error):
             raise invalid("model_path") from None
+
+
+def _gguf_files(directory: Path, depth: int):
+    entries = []
+    for path in directory.iterdir():
+        if path.name.startswith("."):
+            continue
+        try:
+            _, info = local_stat(str(path))  # Reject links, reparse points and network mounts.
+        except AppError:
+            continue
+        if depth > 0 and stat.S_ISDIR(info.st_mode):
+            entries.append((path.name + "/", path))
+        elif stat.S_ISREG(info.st_mode) and path.suffix.lower() == ".gguf":
+            entries.append((path.name, path))
+    for key, path in sorted(entries):
+        if key.endswith("/"):
+            try:
+                yield from _gguf_files(validate_local_dir(str(path)), depth - 1)
+            except (AppError, OSError):
+                continue  # Inaccessible or removed during the scan.
+        else:
+            yield path
+
+
+def _unique_id(candidate: str, used: set[str]) -> str:
+    base = re.sub(r"[\x00-\x1f\x7f-\x9f]", "_", candidate).strip() or "model"
+    name = base[:128].rstrip()
+    index = 1
+    while name.casefold() in used:
+        index += 1
+        suffix = f"~{index}"
+        name = base[: 128 - len(suffix)].rstrip() + suffix
+    used.add(name.casefold())
+    return name
+
+
+def scan_gguf_directory(
+    directory_path: str,
+    device: ComputeDeviceDto | None = None,
+    *,
+    max_depth: int = 3,
+    max_files: int = 256,
+) -> GgufScanDirectoryResponse:
+    root = validate_local_dir(directory_path)
+    try:
+        files = list(islice(_gguf_files(root, max_depth), max_files))
+    except OSError:
+        raise AppError(ErrorCode.E_AUTH_FORBIDDEN) from None
+    valid = []
+    skipped = []
+    for path in files:
+        shard = re.search(r"-(\d{5})-of-(\d{5})\.gguf$", path.name, re.IGNORECASE)
+        if "mmproj" in path.name.lower() or (shard and int(shard[1]) != 1):
+            continue
+        relative = path.relative_to(root).as_posix()
+        try:
+            inspected = inspect_gguf(str(path), device)
+        except AppError:
+            skipped.append(relative)
+            continue
+        if inspected.architecture.casefold() not in {"clip", "mmproj"}:
+            valid.append((path.stem, relative, inspected))
+
+    counts = Counter(stem.casefold() for stem, _, _ in valid)
+    used = set()
+    items = []
+    for stem, relative, inspected in valid:
+        candidate = relative.rsplit(".", 1)[0] if counts[stem.casefold()] > 1 else stem
+        items.append(
+            GgufScanDirectoryItem(
+                **inspected.model_dump(),
+                relative_path=relative,
+                model_id=_unique_id(candidate, used),
+            )
+        )
+    items.sort(key=lambda item: (item.model_id.casefold(), item.relative_path))
+    return GgufScanDirectoryResponse(
+        directory_path=str(root), items=items, skipped_files=sorted(skipped)
+    )
+
+
+def resolve_model_file(
+    model_path: str, model_id: str, device: ComputeDeviceDto | None = None
+) -> tuple[Path, GgufInspectResponse]:
+    path = Path(model_path)
+    if path.suffix.lower() == ".gguf":
+        return path, inspect_gguf(model_path, device)
+    for item in scan_gguf_directory(model_path, device).items:
+        if item.model_id.casefold() == model_id.casefold():  # IDs are unique even after folding.
+            return Path(item.file_path), item
+    raise invalid("model_id")

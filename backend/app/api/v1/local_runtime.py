@@ -4,6 +4,8 @@ from app.api.schemas.common import Error
 from app.api.schemas.local_runtime import (
     GgufInspectRequest,
     GgufInspectResponse,
+    GgufScanDirectoryRequest,
+    GgufScanDirectoryResponse,
     LocalModelLoadRequest,
     LocalRuntimeStatus,
 )
@@ -27,6 +29,11 @@ async def status(c: Services) -> LocalRuntimeStatus:
 @router.post("/inspect-gguf")
 async def inspect(c: Services, body: GgufInspectRequest) -> GgufInspectResponse:
     return await c.local_runtime.inspect(body.model_path)
+
+
+@router.post("/scan-directory")
+async def scan_directory(c: Services, body: GgufScanDirectoryRequest) -> GgufScanDirectoryResponse:
+    return await c.local_runtime.scan_directory(body.directory_path)
 
 
 @router.post("/load", responses={s: {"model": Error} for s in (409, 502, 504)})

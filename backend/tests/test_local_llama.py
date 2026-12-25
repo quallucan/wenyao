@@ -18,7 +18,7 @@ from test_llm_adapters import choice, sse
 from app.api.schemas.preferences import BundleProvider, LocalEngineConfig
 from app.core.errors import AppError, ErrorCode
 from app.llm.local import hardware, runtime_manager
-from app.llm.local.gguf_inspector import inspect_gguf
+from app.llm.local.gguf_inspector import inspect_gguf, resolve_model_file, scan_gguf_directory
 from app.llm.local.runtime_manager import RuntimeManager
 from app.prompts.assembler import PromptAssembler
 from app.prompts.sanitizer import StreamingFormatSanitizer
@@ -37,9 +37,9 @@ def _string(value):
     return struct.pack("<Q", len(data)) + data
 
 
-def _gguf(path, version=3):
+def _gguf(path, version=3, architecture="llama"):
     meta = {
-        "general.architecture": "llama",
+        "general.architecture": architecture,
         "general.name": "Sample",
         "general.size_label": "3B",
         "general.file_type": 15,
@@ -243,6 +243,118 @@ def processes(monkeypatch):
         )
     monkeypatch.setattr(RuntimeManager, "_wait_ready", ready)
     return children
+
+
+def test_scan_directory(client, processes, tmp_path):
+    for directory in ("a", "b", ".cache"):
+        (tmp_path / directory).mkdir()
+        _gguf(tmp_path / directory / "model.GGUF")
+    _gguf(tmp_path / "alpha.gguf")
+    _gguf(tmp_path / "vision.gguf", architecture="CLIP")
+    _gguf(tmp_path / "projector.gguf", architecture="mmproj")
+    _gguf(tmp_path / "split-00001-of-00002.gguf")
+    for name in ("MMProj.gguf", "split-00002-of-00002.gguf", "a/bad.gguf", "notes.txt"):
+        (tmp_path / name).touch()
+    url = LOCAL + "/scan-directory"
+    result = client.post(url, json={"directory_path": str(tmp_path)}).json()
+    assert result["directory_path"] == str(tmp_path)
+    assert result["skipped_files"] == ["a/bad.gguf"]
+    assert [(i["model_id"], i["relative_path"]) for i in result["items"]] == [
+        ("a/model", "a/model.GGUF"),
+        ("alpha", "alpha.gguf"),
+        ("b/model", "b/model.GGUF"),
+        ("split-00001-of-00002", "split-00001-of-00002.gguf"),
+    ]
+    assert all(len(i) == 18 and i["recommended_gpu_layers"] == -1 for i in result["items"])
+    assert not processes
+    for path in ("relative", str(tmp_path / "missing"), r"\\server\share", str(tmp_path / "..")):
+        assert client.post(url, json={"directory_path": path}).status_code == 403
+    assert (
+        client.post(url, json={"directory_path": str(tmp_path / "alpha.gguf")}).status_code == 422
+    )
+
+
+def test_scan_directory_links(client, processes, tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    _gguf(target / "alpha.gguf")
+    link = tmp_path / "link"
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+        (tmp_path / "linked.gguf").symlink_to(target / "alpha.gguf")
+    response = client.post(LOCAL + "/scan-directory", json={"directory_path": str(link)})
+    assert response.status_code == 403
+    result = scan_gguf_directory(str(tmp_path))
+    assert [i.relative_path for i in result.items] == ["target/alpha.gguf"]
+    assert not result.skipped_files
+
+
+def test_scan_directory_limits(tmp_path):
+    root = str(tmp_path)
+    for suffix in ("a", "b"):
+        _gguf(tmp_path / ("x" * 130 + suffix + ".gguf"))
+    nested = tmp_path / "z/one/two"
+    (nested / "three").mkdir(parents=True)
+    _gguf(nested / "three/hidden.gguf")
+    _gguf(nested / "deep.gguf")
+    items = scan_gguf_directory(root).items
+    assert len(items) == len({i.model_id.casefold() for i in items}) == 3
+    assert all(len(i.model_id) <= 128 for i in items)
+    assert len(scan_gguf_directory(root, max_depth=0).items) == 2
+    assert len(scan_gguf_directory(root, max_files=1).items) == 1
+    assert resolve_model_file(root, "DEEP")[0] == nested / "deep.gguf"
+
+
+@pytest.fixture
+def folder_provider(provider, tmp_path):
+    root = tmp_path / "models"
+    root.mkdir()
+    provider["local_engine"]["model_path"] = str(root)
+    profile = provider["models"].pop()
+    for name in ("alpha", "beta"):
+        _gguf(root / f"{name}.gguf")
+        provider["models"].append({**profile, "model_id": name})
+    return provider
+
+
+def test_directory_discovery(client, folder_provider, processes):
+    root = Path(folder_provider["local_engine"]["model_path"])
+    uid = client.post(PROVIDERS, json=folder_provider).json()["provider_id"]
+    url = f"{PROVIDERS}/{uid}/models"
+    items = client.get(url).json()["items"]
+    assert [(i["model_id"], i["origin"]) for i in items] == [("alpha", "both"), ("beta", "both")]
+    _gguf(root / "gamma.gguf")
+    assert client.get(url).json()["items"] == items + [
+        {"model_id": "gamma", "origin": "remote", "context_window": 4096, "max_tokens": 2048}
+    ]
+    (root / "alpha.gguf").unlink()
+    assert client.get(url).json()["items"][0]["context_window"] == 8192
+    root.rename(root.with_name("unmounted"))
+    result = client.get(url).json()
+    assert result["warnings"][0]["code"] == "MODEL_LIST_UNAVAILABLE"
+    assert [i["origin"] for i in result["items"]] == ["configured", "configured"]
+    assert not processes and client.app.state.container.local_runtime._info is None
+
+
+def test_directory_switch(client, folder_provider, processes):
+    root = Path(folder_provider["local_engine"]["model_path"])
+    uid = client.post(PROVIDERS, json=folder_provider).json()["provider_id"]
+
+    def load(name):
+        return client.post(LOCAL + "/load", json={"provider_id": uid, "model_id": name})
+
+    for name in ("alpha", "beta"):
+        assert load(name).json()["loaded_model_id"] == name
+        assert processes[-1].arg("-m") == str(root / f"{name}.gguf")
+        assert processes[-1].arg("--alias") == name
+    assert load("unknown").status_code == 422
+    (root / "alpha.gguf").unlink()
+    assert load("alpha").status_code == 422
+    assert len(processes) == 2 and processes[0].stopped and not processes[1].stopped
 
 
 def test_local_runtime_routes_and_provider_retirement(client, processes, provider):
