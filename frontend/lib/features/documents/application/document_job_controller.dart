@@ -10,6 +10,7 @@ import 'package:ai_translator/features/documents/application/document_list_contr
 import 'package:ai_translator/features/documents/application/document_stream_recovery.dart';
 import 'package:ai_translator/features/documents/domain/document_slot_reducer.dart';
 import 'package:ai_translator/features/documents/presentation/document_preview_state.dart';
+import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -154,6 +155,11 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
         ref
             .read(sessionControllerProvider.notifier)
             .routeFor(TaskType.document);
+    unawaited(
+      ref
+          .read(providersControllerProvider.notifier)
+          .refreshLocalRuntimeForRoute(route),
+    );
     final language = ref.read(documentLanguageProvider);
     final token = CancelToken();
     _cancelToken = token;
@@ -192,6 +198,12 @@ class DocumentJobController extends FamilyNotifier<DocumentJobState, String> {
         );
       }
       if (identical(_cancelToken, token)) _cancelToken = null;
+    } finally {
+      unawaited(
+        ref
+            .read(providersControllerProvider.notifier)
+            .refreshLocalRuntimeForRoute(route),
+      );
     }
   }
 

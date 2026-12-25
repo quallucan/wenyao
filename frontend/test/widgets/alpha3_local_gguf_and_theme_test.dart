@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:ai_translator/app/shell.dart';
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
+import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/core/network/request_context.dart';
 import 'package:ai_translator/core/theme/app_theme.dart';
 import 'package:ai_translator/core/theme/color_tokens.dart';
@@ -108,6 +110,28 @@ LocalRuntimeStatus _runtime({bool loaded = false}) =>
     LocalRuntimeStatus.fromJson(_runtimePayload(loaded: loaded));
 
 GgufInspectResponse _inspection() => GgufInspectResponse.fromJson(_ggufPayload);
+
+ProviderDto _localProviderFixture() => _savedProvider(
+  const ProviderWrite(
+    name: 'Qwen Local',
+    adapterType: AdapterType.llama_cpp_local,
+    baseUrl: 'http://127.0.0.1/v1',
+    isLocal: true,
+    models: [ModelProfile(modelId: 'qwen3.5-7b', contextWindow: 16384)],
+    localEngine: _engine,
+  ),
+  'p-local',
+);
+
+ProviderDto _cloudProviderFixture() => _savedProvider(
+  const ProviderWrite(
+    name: 'Cloud',
+    adapterType: AdapterType.openai_compatible,
+    baseUrl: 'https://example.com/v1',
+    models: [ModelProfile(modelId: 'gpt-4o-mini', contextWindow: 128000)],
+  ),
+  'p-cloud',
+);
 
 ProviderDto _savedProvider(ProviderWrite write, String id) => ProviderDto(
   name: write.name,
@@ -504,5 +528,193 @@ void main() {
     verify(() => api.loadLocalModel('p-local', modelId: 'qwen3.5-7b'))
         .called(1);
     verify(() => api.unloadLocalModel()).called(1);
+  });
+
+  testWidgets(
+    'top bar unloads a ready local model on cloud and settings routes',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final task in <TaskType?>[TaskType.word, null]) {
+        final api = _MockApiClient();
+        when(() => api.localRuntimeStatus())
+            .thenAnswer((_) async => _runtime(loaded: true));
+        when(() => api.unloadLocalModel()).thenAnswer((_) async => _runtime());
+
+        await tester.pumpWidget(
+          KeyedSubtree(
+            key: ValueKey<TaskType?>(task),
+            child: testPage(
+              TopStatusBar(task: task),
+              session: readySession(
+                client: api,
+                providers: [_cloudProviderFixture(), _localProviderFixture()],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('topbar-unload-local-model')),
+          findsOneWidget,
+        );
+        expect(find.text('卸载本地模型'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.byKey(const Key('topbar-unload-local-model')),
+              )
+              .onPressed,
+          isNotNull,
+        );
+        if (task != null) {
+          expect(find.textContaining('Cloud · gpt-4o-mini'), findsOneWidget);
+        }
+
+        await tester.tap(find.byKey(const Key('topbar-unload-local-model')));
+        await tester.pumpAndSettle();
+
+        verify(() => api.unloadLocalModel()).called(1);
+        expect(find.text('已卸载本地模型，显存与内存已释放'), findsOneWidget);
+        expect(
+          find.byKey(const Key('topbar-unload-local-model')),
+          findsNothing,
+        );
+      }
+    },
+  );
+
+  testWidgets('top bar shows a disabled unloaded control for a local route', (
+    tester,
+  ) async {
+    final api = _MockApiClient();
+    when(() => api.localRuntimeStatus()).thenAnswer((_) async => _runtime());
+
+    await tester.pumpWidget(
+      testPage(
+        const TopStatusBar(task: TaskType.word),
+        session: readySession(
+          client: api,
+          providers: [_localProviderFixture()],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('本地未加载'), findsOneWidget);
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.byKey(const Key('topbar-unload-local-model')),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byKey(const Key('topbar-unload-local-model')));
+    await tester.pumpAndSettle();
+    verifyNever(() => api.unloadLocalModel());
+  });
+
+  testWidgets('top bar stays clean and performs no status request for cloud', (
+    tester,
+  ) async {
+    final api = _MockApiClient();
+
+    await tester.pumpWidget(
+      testPage(
+        const TopStatusBar(task: TaskType.word),
+        session: readySession(
+          client: api,
+          providers: [_cloudProviderFixture()],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('topbar-unload-local-model')), findsNothing);
+    verifyNever(() => api.localRuntimeStatus());
+    verifyNever(() => api.unloadLocalModel());
+  });
+
+  testWidgets(
+    'settings header quick-unloads without expanding local provider',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _MockApiClient();
+      when(() => api.localRuntimeStatus())
+          .thenAnswer((_) async => _runtime(loaded: true));
+      when(() => api.unloadLocalModel()).thenAnswer((_) async => _runtime());
+
+      await tester.pumpWidget(
+        testPage(
+          const ProvidersPanel(),
+          session: readySession(
+            client: api,
+            providers: [_localProviderFixture()],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('settings-quick-unload-local-model')),
+        findsOneWidget,
+      );
+      expect(find.text('一键卸载本地模型'), findsOneWidget);
+      expect(find.text('预热加载模型'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const Key('settings-quick-unload-local-model')),
+      );
+      await tester.pumpAndSettle();
+
+      verify(() => api.unloadLocalModel()).called(1);
+      expect(
+        find.byKey(const Key('settings-quick-unload-local-model')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('top bar surfaces unload conflicts without throwing', (
+    tester,
+  ) async {
+    final api = _MockApiClient();
+    const conflictMessage = '本地模型正被活动翻译任务占用，请稍后重试';
+    when(() => api.localRuntimeStatus())
+        .thenAnswer((_) async => _runtime(loaded: true));
+    when(() => api.unloadLocalModel()).thenAnswer(
+      (_) async => throw const ApiException(conflictMessage, statusCode: 409),
+    );
+
+    await tester.pumpWidget(
+      testPage(
+        const TopStatusBar(task: TaskType.word),
+        session: readySession(
+          client: api,
+          providers: [_localProviderFixture()],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('topbar-unload-local-model')));
+    await tester.pumpAndSettle();
+
+    verify(() => api.unloadLocalModel()).called(1);
+    expect(find.text(conflictMessage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(find.text('卸载本地模型'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const Key('topbar-unload-local-model')),
+          )
+          .onPressed,
+      isNotNull,
+    );
   });
 }

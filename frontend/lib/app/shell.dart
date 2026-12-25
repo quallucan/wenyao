@@ -9,6 +9,7 @@ import 'package:ai_translator/core/widgets/privacy_route_badge.dart';
 import 'package:ai_translator/features/documents/presentation/document_preview_state.dart';
 import 'package:ai_translator/features/documents/presentation/document_task_drawer.dart';
 import 'package:ai_translator/features/history/presentation/history_drawer.dart';
+import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:flutter/material.dart' hide Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -288,18 +289,135 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
   }
 }
 
-final class TopStatusBar extends ConsumerWidget {
+final class TopStatusBar extends ConsumerStatefulWidget {
   const TopStatusBar({super.key, this.task});
   final TaskType? task;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TopStatusBar> createState() => _TopStatusBarState();
+}
+
+final class _TopStatusBarState extends ConsumerState<TopStatusBar> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        ref
+            .read(providersControllerProvider.notifier)
+            .refreshLocalRuntimeSilently(),
+      );
+    });
+  }
+
+  static String _localProviderKey(SessionState session) {
+    final ids =
+        session.providers
+            .where(
+              (provider) => provider.adapterType == AdapterType.llama_cpp_local,
+            )
+            .map((provider) => provider.providerId)
+            .toList()
+          ..sort();
+    return ids.join(',');
+  }
+
+  void _handleSessionChanged(SessionState? previous, SessionState next) {
+    if (!next.isReady || next.client == null) return;
+    final localProviderKey = _localProviderKey(next);
+    if (localProviderKey.isEmpty) return;
+    if (previous != null &&
+        previous.isReady &&
+        identical(previous.client, next.client) &&
+        _localProviderKey(previous) == localProviderKey) {
+      return;
+    }
+    unawaited(
+      ref
+          .read(providersControllerProvider.notifier)
+          .refreshLocalRuntimeSilently(),
+    );
+  }
+
+  Future<void> _unloadLocalRuntime() async {
+    final returned = await ref
+        .read(providersControllerProvider.notifier)
+        .unloadLocalRuntime();
+    if (!mounted) return;
+    final unloaded =
+        returned != null &&
+        (returned.status == 'unloaded' || returned.status == 'idle');
+    final message = unloaded
+        ? '已卸载本地模型，显存与内存已释放'
+        : ref.read(providersControllerProvider).error ?? '本地模型卸载失败，请稍后重试';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _localUnloadButton(ProvidersEditState providersState) {
+    const buttonKey = Key('topbar-unload-local-model');
+    const spinner = SizedBox(
+      width: 14,
+      height: 14,
+      child: CircularProgressIndicator(strokeWidth: 2),
+    );
+    final runtime = providersState.localRuntime;
+    if (runtime?.status == 'loading') {
+      return Tooltip(
+        message: '本地模型正在加载，请等待加载完成后卸载',
+        child: FilledButton.tonalIcon(
+          key: buttonKey,
+          onPressed: null,
+          icon: spinner,
+          label: const Text('本地加载中…'),
+        ),
+      );
+    }
+    if (runtime != null && runtime.status == 'ready') {
+      return Tooltip(
+        message:
+            '已加载：${runtime.loadedModelName ?? runtime.loadedModelId ?? '本地模型'}'
+            '（${runtime.activeDevice ?? 'CPU'}）· 点击一键释放显存与内存',
+        child: FilledButton.tonalIcon(
+          key: buttonKey,
+          onPressed: providersState.localBusy ? null : _unloadLocalRuntime,
+          icon: providersState.localBusy
+              ? spinner
+              : const Icon(Icons.eject_rounded),
+          label: Text(providersState.localBusy ? '卸载中…' : '卸载本地模型'),
+        ),
+      );
+    }
+    return Tooltip(
+      message: '当前暂无已加载的本地模型，开始翻译后将自动加载；加载后可在此一键卸载释放显存',
+      child: OutlinedButton.icon(
+        key: buttonKey,
+        onPressed: null,
+        icon: const Icon(Icons.memory_outlined),
+        label: const Text('本地未加载'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<SessionState>(sessionControllerProvider, _handleSessionChanged);
+    final task = widget.task;
     final session = ref.watch(sessionControllerProvider);
     final sessionController = ref.read(sessionControllerProvider.notifier);
-    final route = task == null ? null : sessionController.routeFor(task!);
+    final route = task == null ? null : sessionController.routeFor(task);
     ProviderDto? provider;
     for (final item in session.providers) {
       if (item.providerId == route?.providerId) provider = item;
     }
+    final providersState = ref.watch(providersControllerProvider);
+    final localRuntime = providersState.localRuntime;
+    final showLocalUnload =
+        localRuntime?.status == 'ready' ||
+        localRuntime?.status == 'loading' ||
+        provider?.adapterType == AdapterType.llama_cpp_local;
     final privacy = RoutePrivacyResolver.resolve(
       backendMode: session.info?.mode == 'remote'
           ? BackendMode.remote
@@ -372,6 +490,10 @@ final class TopStatusBar extends ConsumerWidget {
                     ],
                   ),
                 ),
+              ],
+              if (showLocalUnload) ...[
+                const SizedBox(width: 12),
+                _localUnloadButton(providersState),
               ],
               const SizedBox(width: 12),
               PrivacyRouteBadge(route: privacy),

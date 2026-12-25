@@ -6,6 +6,7 @@ import 'package:ai_translator/core/language/language_catalog.dart';
 import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/features/dictionary/domain/dictionary_stream_parser.dart';
 import 'package:ai_translator/features/history/application/history_controller.dart';
+import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -110,6 +111,11 @@ final class DictionaryController extends Notifier<DictionaryState> {
     final route = routes.routeExists(state.route)
         ? state.route
         : routes.routeFor(TaskType.word);
+    unawaited(
+      ref
+          .read(providersControllerProvider.notifier)
+          .refreshLocalRuntimeForRoute(route),
+    );
     _parser.reset();
     final requestId = client.context.newRequestId();
     state = state.copyWith(
@@ -193,6 +199,11 @@ final class DictionaryController extends Notifier<DictionaryState> {
         );
       }
     } finally {
+      unawaited(
+        ref
+            .read(providersControllerProvider.notifier)
+            .refreshLocalRuntimeForRoute(route),
+      );
       ref.read(operationTrackerProvider.notifier).instant(false);
       ref.read(subscriptionRegistryProvider.notifier).remove(token);
       _cancelToken = null;
