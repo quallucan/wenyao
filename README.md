@@ -42,14 +42,16 @@
 
 ## 下载与安装（`0.1.0-alpha3`）
 
-自 `0.1.0-alpha3` 起，正式面向 **安装版** 发布（不再提供便携版 / AppImage），每个桌面平台均提供 **标准安装版（CPU + Vulkan 通用加速）** 与 **CUDA 安装版（CPU + NVIDIA CUDA 12 加速）** 两种发行包（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：
+当前公测版本提供 6 种发行形态（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：**便携版（ZIP / AppImage）主打轻量、暂不含内置 `llama.cpp` 本地推理引擎**；**安装版（Setup / `.deb`）提供标准版（CPU + Vulkan）与 CUDA 版（CPU + NVIDIA CUDA 12）双版本**：
 
 | 平台 | 版本形态 | 发行包 | 适用设备与安装方式 |
 | --- | --- | --- | --- |
-| **Windows x64** | **标准安装版**（CPU + Vulkan） | `Wenyao-0.1.0-alpha3-win64-setup.exe` | 适用无独显、Intel/AMD 显卡、核显轻薄本或仅使用云端 API 的用户；双击安装向导即可（体积紧凑，支持原地升级） |
-| **Windows x64** | **CUDA 安装版**（CPU + CUDA 12.4） | `Wenyao-0.1.0-alpha3-win64-cuda-setup.exe` | 推荐拥有 NVIDIA 独显且希望本地运行 GGUF 模型的用户；内置 CUDA 12.4 运行库，双击安装向导即可（可与标准版无缝覆盖升级） |
-| **Debian / Ubuntu x64** | **标准安装版**（CPU + Vulkan） | `wenyao_0.1.0-alpha3_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-alpha3_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
-| **Debian / Ubuntu x64** | **CUDA 安装版**（CPU + CUDA 12.8） | `wenyao-cuda_0.1.0-alpha3_amd64.deb` | 适用 NVIDIA Linux 显卡用户；执行 `sudo apt install ./wenyao-cuda_0.1.0-alpha3_amd64.deb`（声明 `Provides/Replaces: wenyao`，可自动替换标准版） |
+| **Windows x64** | **轻量便携版**（不含本地推理） | `Wenyao-0.1.0-alpha3-win64-portable.zip` | 体积轻量，适合使用云端 API 或外部本地服务的用户；解压至任意可写目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
+| **Windows x64** | **标准安装版**（CPU + Vulkan 本地推理） | `Wenyao-0.1.0-alpha3-win64-setup.exe` | 内置 `llama.cpp`（CPU + Vulkan），适合无独显、Intel/AMD 显卡或轻薄本；双击安装向导即可（支持原地升级） |
+| **Windows x64** | **CUDA 安装版**（CPU + CUDA 12.4 本地推理） | `Wenyao-0.1.0-alpha3-win64-cuda-setup.exe` | 内置 `llama.cpp` + CUDA 12.4 运行库，推荐拥有 NVIDIA 独显且希望本地运行 GGUF 模型的用户（可与标准版无缝覆盖升级） |
+| **Linux x64** | **轻量通用便携版**（不含本地推理） | `Wenyao-0.1.0-alpha3-x86_64.AppImage` | 体积轻量、免安装；执行 `chmod +x Wenyao-0.1.0-alpha3-x86_64.AppImage && ./Wenyao-0.1.0-alpha3-x86_64.AppImage` |
+| **Debian / Ubuntu x64** | **标准安装版**（CPU + Vulkan 本地推理） | `wenyao_0.1.0-alpha3_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-alpha3_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
+| **Debian / Ubuntu x64** | **CUDA 安装版**（CPU + CUDA 12.8 本地推理） | `wenyao-cuda_0.1.0-alpha3_amd64.deb` | 适用 NVIDIA Linux 显卡用户；执行 `sudo apt install ./wenyao-cuda_0.1.0-alpha3_amd64.deb`（声明 `Provides/Replaces: wenyao`，可自动替换标准版） |
 
 > **安全说明**：API Key 始终托管于操作系统凭据库（Windows 凭据管理器 / Linux `gnome-keyring` 或 `kwallet` Secret Service），切换设备时需重新输入。本地 `.gguf` 模型文件由用户自行存放在本机任意目录，不会随配置导出或上传。
 
@@ -116,10 +118,10 @@ wenyao/
 ├── frontend/              # Flutter Desktop 前端（Windows & Linux, Riverpod + GoRouter）
 ├── backend/               # FastAPI + SQLAlchemy (SQLite) + PyMuPDF + Typst/MiTeX + llama.cpp Sidecar 后端
 ├── shared/                # 跨端共享契约：openapi.yaml（43 端点）、languages.json（138 语种）
-├── packaging/             # 双形态安装版打包脚本与图标资源（Windows Standard/CUDA Setup, Linux Standard/CUDA .deb）
+├── packaging/             # 发布打包脚本与图标资源（Windows Portable / Standard & CUDA Setup, Linux AppImage / Standard & CUDA .deb）
 ├── docs/design/           # 总体规划、后端设计与前端架构设计文档
 ├── tests/                 # 端到端验证与本地实测脚本
-└── .github/workflows/     # Windows & Ubuntu 24.04 自动 CI 测试与四安装包 Release 发布流
+└── .github/workflows/     # Windows & Ubuntu 24.04 自动 CI 测试与六包 Release 发布流
 ```
 
 ---
@@ -153,20 +155,22 @@ flutter analyze
 flutter test
 ```
 
-### 本地打包双版本安装程序（Standard & CUDA）
+### 本地打包发行版（便携版 + 双安装版）
 
 ```bash
 # 1. 构建冻结版后端（Windows 或 Linux 均支持）
 cd backend
 uv run python packaging/build_sidecar.py --llama-variant standard
 
-# 2a. Windows：构建 Flutter Release + 标准安装版 / CUDA 安装版 Setup EXE（需 Inno Setup 6）
+# 2a. Windows：构建 Flutter Release + 轻量便携版 ZIP + 标准/CUDA 安装版 Setup EXE（需 Inno Setup 6）
 cd ../frontend && flutter build windows --release
 cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-alpha3 --edition all
 
-# 2b. Linux：构建 Flutter Release + 标准安装版 / CUDA 安装版 .deb
+# 2b. Linux：构建 Flutter Release + 标准/CUDA 安装版 .deb + 轻量便携版 AppImage
 cd ../frontend && flutter build linux --release
-cd .. && ./packaging/linux/build_deb.sh 0.1.0-alpha3 all
+cd ..
+./packaging/linux/build_deb.sh 0.1.0-alpha3 all
+./packaging/linux/build_appimage.sh 0.1.0-alpha3
 ```
 
 ---

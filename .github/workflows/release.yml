@@ -62,7 +62,7 @@ jobs:
           flutter pub get
           flutter build windows --release
 
-      - name: Assemble Windows Standard & CUDA Installers (Inno Setup)
+      - name: Assemble Windows Lightweight Portable ZIP & Dual Installers (Standard + CUDA)
         shell: pwsh
         run: |
           uv run --directory backend python ../packaging/windows/build_windows.py `
@@ -75,6 +75,7 @@ jobs:
           name: release-windows
           if-no-files-found: error
           path: |
+            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-portable.zip
             dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-setup.exe
             dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-win64-cuda-setup.exe
 
@@ -111,10 +112,11 @@ jobs:
           flutter pub get
           flutter build linux --release
 
-      - name: Build Debian/Ubuntu Standard & CUDA .deb Installers
+      - name: Build Debian/Ubuntu Dual .deb Installers & Lightweight AppImage
         run: |
-          chmod +x packaging/linux/build_deb.sh
+          chmod +x packaging/linux/build_deb.sh packaging/linux/build_appimage.sh packaging/linux/AppRun
           ./packaging/linux/build_deb.sh "${{ needs.meta.outputs.version }}" all
+          ./packaging/linux/build_appimage.sh "${{ needs.meta.outputs.version }}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -123,6 +125,7 @@ jobs:
           path: |
             dist/release/${{ needs.meta.outputs.version }}/wenyao_*_amd64.deb
             dist/release/${{ needs.meta.outputs.version }}/wenyao-cuda_*_amd64.deb
+            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-x86_64.AppImage
 
   publish:
     needs: [meta, build-windows, build-linux]
@@ -149,14 +152,14 @@ jobs:
           Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
           print(body)
           PY
-      - name: Verify all 4 installer packages & generate SHA256SUMS.txt
+      - name: Verify all 6 release packages & generate SHA256SUMS.txt
         working-directory: release-assets
         run: |
           ls -lh
-          sha256sum *.exe *.deb > ../SHA256SUMS.txt
+          sha256sum *.zip *.exe *.deb *.AppImage > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt .
           cat SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 4
+          test "$(wc -l < SHA256SUMS.txt)" -eq 6
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
