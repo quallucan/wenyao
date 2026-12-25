@@ -118,7 +118,7 @@ class Execution:
         self.new = set()
         self.broken = None
         self.usage = []
-        self.prompt = PromptAssembler()
+        self.build_prompt = PromptAssembler().for_adapter(lease.provider.adapter_type)
 
     def stop(self, reason):
         if self.stop_reason != "cancelled":
@@ -164,13 +164,13 @@ class Execution:
     async def request(self, prompt, c=None, *, thinking: bool | None = None):
         if self.stop_reason:
             raise asyncio.CancelledError
-        if estimate(prompt.system + prompt.user.content) > self.budget_in:
+        if estimate(prompt.system + "".join(m.content for m in prompt.messages)) > self.budget_in:
             raise InputOverflow(E.E_LLM_CONTEXT_OVERFLOW)
         req = ChatRequest(
             route=self.lease.route,
             profile=self.profile,
             system=prompt.system,
-            messages=[prompt.user],
+            messages=prompt.messages,
             request_id=self.rid,
             task_type="document",
             chunk_id=c["chunk_id"] if c else None,
@@ -262,7 +262,7 @@ class Execution:
         )
         for warning in warnings:
             await self.warn(warning.model_dump(mode="json"))
-        prompt = self.prompt.assemble(
+        prompt = self.build_prompt(
             "document", sample, source=cfg["source"], target=cfg["target"], hint=hint, probe=True
         )
         result = await self.request(prompt)
@@ -391,7 +391,7 @@ class Execution:
                 if not optional[drop]:
                     continue
                 del optional[drop]
-            prompt = self.prompt.assemble(
+            prompt = self.build_prompt(
                 "document",
                 p.masked,
                 mode=cfg["mode"],
