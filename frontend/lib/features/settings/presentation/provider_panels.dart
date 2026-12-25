@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/core/routing/route_options.dart';
@@ -72,7 +74,7 @@ final class ProviderPreset {
 }
 
 const localGgufProviderPreset = ProviderPreset(
-  name: '内置 llama.cpp 本地模型（GGUF 直载）',
+  name: '内置 llama.cpp 本地模型（GGUF 模型文件夹 / 单文件）',
   baseUrl: 'http://127.0.0.1/v1',
   adapter: AdapterType.llama_cpp_local,
   isLocal: true,
@@ -254,9 +256,9 @@ final class _ProvidersPanelState extends ConsumerState<ProvidersPanel> {
               ListTile(
                 key: const Key('preset-local-gguf'),
                 leading: const Icon(Icons.memory),
-                title: const Text('内置 llama.cpp 本地模型（GGUF 直载）'),
+                title: Text(localGgufProviderPreset.name),
                 subtitle: const Text(
-                  '本地 .gguf 文件 CPU/GPU 推理，推荐 Qwen3.5 / MiniCPM 5 系列',
+                  '设置本地模型文件夹自动解析全部 .gguf（也兼容单文件），推荐 Qwen3.5 / MiniCPM 5 系列',
                 ),
                 onTap: () =>
                     Navigator.of(dialogContext).pop(localGgufProviderPreset),
@@ -399,7 +401,15 @@ final class _ProvidersPanelState extends ConsumerState<ProvidersPanel> {
                       onPressed: () => ref
                           .read(providersControllerProvider.notifier)
                           .fetchModels(provider),
-                      child: const Text('拉取模型'),
+                      child: Text(
+                        provider.adapterType == AdapterType.llama_cpp_local &&
+                                provider.localEngine != null &&
+                                !provider.localEngine!.modelPath
+                                    .toLowerCase()
+                                    .endsWith('.gguf')
+                            ? '扫描新模型 / 拉取模型'
+                            : '拉取模型',
+                      ),
                     ),
                     TextButton(
                       onPressed: () => _delete(context, ref, provider),
@@ -499,12 +509,42 @@ final class _ProvidersPanelState extends ConsumerState<ProvidersPanel> {
   }
 }
 
-final class _LocalProviderRuntimeDetails extends ConsumerWidget {
+final class _LocalProviderRuntimeDetails extends ConsumerStatefulWidget {
   const _LocalProviderRuntimeDetails({required this.provider});
   final ProviderDto provider;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_LocalProviderRuntimeDetails> createState() =>
+      _LocalProviderRuntimeDetailsState();
+}
+
+final class _LocalProviderRuntimeDetailsState
+    extends ConsumerState<_LocalProviderRuntimeDetails> {
+  String? selectedModelId;
+
+  @override
+  void initState() {
+    super.initState();
+    selectedModelId = widget.provider.models.isEmpty
+        ? null
+        : widget.provider.models.first.modelId;
+  }
+
+  @override
+  void didUpdateWidget(covariant _LocalProviderRuntimeDetails oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.provider.models.any(
+      (model) => model.modelId == selectedModelId,
+    )) {
+      selectedModelId = widget.provider.models.isEmpty
+          ? null
+          : widget.provider.models.first.modelId;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = widget.provider;
     final state = ref.watch(providersControllerProvider);
     final engine = provider.localEngine;
     final runtime = state.localRuntime;
@@ -515,14 +555,23 @@ final class _LocalProviderRuntimeDetails extends ConsumerWidget {
       if (runtime?.activeCtxSize != null)
         '上下文 ${_formatTokenCount(runtime!.activeCtxSize!)}',
     ].join(' · ');
+    final isSingleFile =
+        engine != null && engine.modelPath.toLowerCase().endsWith('.gguf');
+    final modelPathLabel = engine == null
+        ? 'GGUF：未配置'
+        : isSingleFile
+        ? 'GGUF 文件：${path.basename(engine.modelPath)}'
+        : '模型文件夹：${engine.modelPath}（已配置 ${provider.models.length} 个模型）';
+    final loadedModel =
+        runtime?.loadedModelName ?? runtime?.loadedModelId ?? '本地模型';
+    final loadedDevice =
+        runtime?.activeDevice ?? runtime?.activeBackend ?? 'CPU';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'GGUF：${engine == null ? '未配置' : path.basename(engine.modelPath)}',
-          ),
+          Text(modelPathLabel),
           if (engine != null)
             Text(
               '设备：${localDeviceModeDisplayLabel(engine.deviceMode)} · '
@@ -531,7 +580,9 @@ final class _LocalProviderRuntimeDetails extends ConsumerWidget {
             ),
           Text(
             loaded
-                ? '已加载（${activeDescription.isEmpty ? runtime?.loadedModelName ?? '运行中' : activeDescription}）'
+                ? provider.models.length > 1
+                      ? '已加载：$loadedModel（$loadedDevice）'
+                      : '已加载（${activeDescription.isEmpty ? loadedModel : activeDescription}）'
                 : '未加载（按需自动启动）',
             key: Key('local-runtime-status-${provider.providerId}'),
           ),
@@ -539,6 +590,41 @@ final class _LocalProviderRuntimeDetails extends ConsumerWidget {
             Text(
               runtime!.errorMessage!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (provider.models.length > 1)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('预热模型：'),
+                  DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      key: Key('local-preload-model-${provider.providerId}'),
+                      value: selectedModelId,
+                      isDense: true,
+                      items: [
+                        for (final model in provider.models)
+                          DropdownMenuItem(
+                            value: model.modelId,
+                            child: Text(
+                              ref
+                                  .read(sessionControllerProvider.notifier)
+                                  .modelDisplayName(
+                                    provider.providerId,
+                                    model.modelId,
+                                  ),
+                            ),
+                          ),
+                      ],
+                      onChanged: state.localBusy
+                          ? null
+                          : (value) => setState(() => selectedModelId = value),
+                    ),
+                  ),
+                ],
+              ),
             ),
           Wrap(
             spacing: 8,
@@ -548,7 +634,10 @@ final class _LocalProviderRuntimeDetails extends ConsumerWidget {
                     ? null
                     : () => ref
                           .read(providersControllerProvider.notifier)
-                          .loadLocalProvider(provider),
+                          .loadLocalProvider(
+                            provider,
+                            modelId: selectedModelId,
+                          ),
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('预热加载模型'),
               ),
@@ -612,6 +701,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
   String? localMmprojPath;
   int? localThreads;
   GgufInspectResponse? ggufInspection;
+  GgufScanDirectoryResponse? folderScan;
   bool clearKey = false;
   bool saving = false;
   bool fetchingModels = false;
@@ -911,7 +1001,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
       final gpuLayers = int.tryParse(localGpuLayers.text.trim());
       final idleMinutes = int.tryParse(localIdleUnload.text.trim());
       if (ggufPath.text.trim().isEmpty) {
-        setState(() => formMessage = '请选择要加载的 .gguf 模型文件。');
+        setState(() => formMessage = '请选择 GGUF 模型文件夹或 .gguf 模型文件。');
         return null;
       }
       if (contextSize == null ||
@@ -1069,8 +1159,16 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     setState(() {
       ggufPath.text = value;
       ggufInspection = null;
+      folderScan = null;
       formMessage = null;
     });
+  }
+
+  Future<void> _browseGgufFolder() async {
+    final directory = await getDirectoryPath();
+    if (directory == null || !mounted) return;
+    _setGgufPath(directory);
+    await _scanOrInspectLocalPath();
   }
 
   Future<void> _browseGguf() async {
@@ -1082,15 +1180,120 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     if (file != null && mounted) _setGgufPath(file.path);
   }
 
-  Future<void> _inspectGguf() async {
-    final modelPath = ggufPath.text.trim();
-    if (modelPath.isEmpty) {
-      setState(() => formMessage = '请先选择或拖入 .gguf 模型文件。');
-      return;
-    }
+  ModelProfile _profileForScanItem(GgufScanDirectoryItem item) => ModelProfile(
+    modelId: item.modelId,
+    contextWindow: item.recommendedCtxSize,
+    maxTokens: (item.recommendedCtxSize ~/ 2).clamp(1024, 4096),
+    timeoutSeconds: 300,
+  );
+
+  void _setFolderModelSelected(GgufScanDirectoryItem item, bool selected) {
+    setState(() {
+      final index = modelProfiles.indexWhere(
+        (model) => model.modelId == item.modelId,
+      );
+      if (selected) {
+        if (index < 0) modelProfiles.add(_profileForScanItem(item));
+        displayNames[item.modelId] = item.modelName ?? item.modelId;
+      } else {
+        if (index >= 0) modelProfiles.removeAt(index);
+        displayNames.remove(item.modelId);
+      }
+      formMessage = null;
+    });
+  }
+
+  void _selectAllFolderModels() {
+    final scan = folderScan;
+    if (scan == null) return;
+    setState(() {
+      for (final item in scan.items) {
+        if (!modelProfiles.any((model) => model.modelId == item.modelId)) {
+          modelProfiles.add(_profileForScanItem(item));
+        }
+        displayNames[item.modelId] = item.modelName ?? item.modelId;
+      }
+      formMessage = null;
+    });
+  }
+
+  void _clearFolderModels() {
+    final scan = folderScan;
+    if (scan == null) return;
+    final scannedIds = scan.items.map((item) => item.modelId).toSet();
+    setState(() {
+      modelProfiles.removeWhere((model) => scannedIds.contains(model.modelId));
+      for (final id in scannedIds) {
+        displayNames.remove(id);
+      }
+      formMessage = null;
+    });
+  }
+
+  Future<void> _scanGgufDirectory(String directoryPath) async {
     if (inspectingGguf || saving) return;
     setState(() {
       inspectingGguf = true;
+      formMessage = null;
+    });
+    try {
+      final result = await ref
+          .read(providersControllerProvider.notifier)
+          .scanGgufDirectory(directoryPath);
+      if (!mounted) return;
+      if (result == null) {
+        setState(
+          () => formMessage =
+              '模型文件夹扫描失败：${ref.read(providersControllerProvider).error ?? '请检查文件夹路径'}',
+        );
+        return;
+      }
+      final recommendedDeviceId = ref
+          .read(providersControllerProvider)
+          .localRuntime
+          ?.recommendedDeviceId;
+      setState(() {
+        folderScan = result;
+        ggufInspection = null;
+        if (result.directoryPath.isNotEmpty) {
+          ggufPath.text = result.directoryPath;
+        }
+        for (final item in result.items) {
+          if (!modelProfiles.any((model) => model.modelId == item.modelId)) {
+            modelProfiles.add(_profileForScanItem(item));
+          }
+          displayNames[item.modelId] = item.modelName ?? item.modelId;
+        }
+        final currentName = name.text.trim();
+        if (currentName.isEmpty ||
+            currentName == localGgufProviderPreset.name ||
+            currentName == widget.preset?.name) {
+          final folderName = path.basename(result.directoryPath);
+          name.text = folderName.isEmpty ? '本地模型' : '本地模型（$folderName）';
+        }
+        if (widget.original == null && result.items.isNotEmpty) {
+          final first = result.items.first;
+          localCtxSize.text = '${first.recommendedCtxSize}';
+          localDeviceMode = first.recommendedDeviceMode;
+          localGpuLayers.text = '${first.recommendedGpuLayers}';
+          localDeviceId ??= recommendedDeviceId;
+        }
+        formMessage = null;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() => formMessage = '模型文件夹扫描失败：${_formatError(error)}');
+      }
+    } finally {
+      if (mounted) setState(() => inspectingGguf = false);
+    }
+  }
+
+  Future<void> _inspectGguf(String modelPath) async {
+    if (inspectingGguf || saving) return;
+    setState(() {
+      inspectingGguf = true;
+      folderScan = null;
       formMessage = null;
     });
     try {
@@ -1151,22 +1354,42 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
     }
   }
 
+  Future<void> _scanOrInspectLocalPath() async {
+    final localPath = ggufPath.text.trim();
+    if (localPath.isEmpty) {
+      setState(() => formMessage = '请先选择或拖入 GGUF 模型文件夹或 .gguf 文件。');
+      return;
+    }
+    if (localPath.toLowerCase().endsWith('.gguf')) {
+      await _inspectGguf(localPath);
+    } else {
+      await _scanGgufDirectory(localPath);
+    }
+  }
+
   Widget _buildLocalGgufControls(LocalRuntimeStatus? runtime) {
     final devices = runtime?.devices ?? const <ComputeDeviceDto>[];
     final inspection = ggufInspection;
+    final scannedFolder = folderScan;
     final selectedDevice = localDeviceId ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         DropTarget(
-          onDragDone: (details) {
-            for (final file in details.files) {
-              if (path.extension(file.path).toLowerCase() == '.gguf') {
-                _setGgufPath(file.path);
+          onDragDone: (details) async {
+            setState(() => ggufDragHover = false);
+            for (final item in details.files) {
+              final isDirectory = FileSystemEntity.isDirectorySync(item.path);
+              if (isDirectory || !item.path.toLowerCase().endsWith('.gguf')) {
+                _setGgufPath(item.path);
+                await _scanOrInspectLocalPath();
                 return;
               }
+              _setGgufPath(item.path);
+              await _scanOrInspectLocalPath();
+              return;
             }
-            setState(() => formMessage = '拖入的文件中没有 .gguf 模型。');
+            setState(() => formMessage = '请拖入 GGUF 模型文件夹或 .gguf 文件。');
           },
           onDragEntered: (_) => setState(() => ggufDragHover = true),
           onDragExited: (_) => setState(() => ggufDragHover = false),
@@ -1191,10 +1414,13 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                 TextField(
                   key: const Key('local-gguf-path-input'),
                   controller: ggufPath,
-                  onChanged: (_) => setState(() => ggufInspection = null),
+                  onChanged: (_) => setState(() {
+                    ggufInspection = null;
+                    folderScan = null;
+                  }),
                   decoration: const InputDecoration(
-                    labelText: 'GGUF 模型文件路径',
-                    hintText: r'C:\Models\model.gguf',
+                    labelText: 'GGUF 模型文件夹路径（也兼容单个 .gguf 文件）',
+                    hintText: r'E:\Models\llama（将自动扫描文件夹内全部 .gguf 模型）',
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1204,14 +1430,24 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     OutlinedButton.icon(
+                      key: const Key('local-gguf-browse-folder-button'),
+                      onPressed: inspectingGguf || saving
+                          ? null
+                          : _browseGgufFolder,
+                      icon: const Icon(Icons.create_new_folder_outlined),
+                      label: const Text('选择模型文件夹'),
+                    ),
+                    OutlinedButton.icon(
                       key: const Key('local-gguf-browse-button'),
                       onPressed: saving ? null : _browseGguf,
                       icon: const Icon(Icons.folder_open),
-                      label: const Text('浏览 .gguf'),
+                      label: const Text('选择单个 .gguf'),
                     ),
                     FilledButton.tonalIcon(
                       key: const Key('local-gguf-inspect-button'),
-                      onPressed: inspectingGguf || saving ? null : _inspectGguf,
+                      onPressed: inspectingGguf || saving
+                          ? null
+                          : _scanOrInspectLocalPath,
                       icon: inspectingGguf
                           ? const SizedBox(
                               width: 16,
@@ -1219,15 +1455,95 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.analytics_outlined),
-                      label: const Text('解析模型'),
+                      label: const Text('扫描 / 解析模型'),
                     ),
-                    const Text('或将 .gguf 文件拖到此区域'),
+                    const Text('或将 .gguf 文件 / 模型文件夹拖到此区域'),
                   ],
                 ),
               ],
             ),
           ),
         ),
+        if (scannedFolder != null)
+          Card(
+            key: const Key('local-gguf-folder-results'),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('已扫描发现 ${scannedFolder.items.length} 个模型'),
+                      TextButton(
+                        key: const Key('local-gguf-select-all'),
+                        onPressed: inspectingGguf || saving
+                            ? null
+                            : _selectAllFolderModels,
+                        child: const Text('全选'),
+                      ),
+                      TextButton(
+                        key: const Key('local-gguf-clear-all'),
+                        onPressed: inspectingGguf || saving
+                            ? null
+                            : _clearFolderModels,
+                        child: const Text('清空'),
+                      ),
+                    ],
+                  ),
+                  if (scannedFolder.items.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        '该文件夹下未找到可用的 .gguf 模型文件（已自动跳过 mmproj 与分片副文件）',
+                      ),
+                    ),
+                  if (scannedFolder.skippedFiles.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '已跳过 ${scannedFolder.skippedFiles.length} 个损坏或无效文件：${scannedFolder.skippedFiles.join('、')}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  if (scannedFolder.items.isNotEmpty)
+                    SizedBox(
+                      height: 280,
+                      child: ListView(
+                        children: [
+                          for (final item in scannedFolder.items)
+                            CheckboxListTile(
+                              key: Key('local-gguf-item-${item.modelId}'),
+                              value: modelProfiles.any(
+                                (model) => model.modelId == item.modelId,
+                              ),
+                              onChanged: inspectingGguf || saving
+                                  ? null
+                                  : (checked) => _setFolderModelSelected(
+                                      item,
+                                      checked ?? false,
+                                    ),
+                              title: Text(
+                                '${item.modelName ?? item.fileName}（${item.modelId}）',
+                              ),
+                              subtitle: Text(
+                                '${item.architecture ?? '未知'} · ${item.quantization ?? '未知'} · ${(item.fileSizeBytes / 1073741824).toStringAsFixed(2)} GiB · 预计显存 ${(item.estimatedVramMb / 1024).toStringAsFixed(2)} GiB · ${item.supportsThinking ? '支持思考' : '标准'}',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         if (inspection != null)
           Card(
             key: const Key('local-gguf-metadata-card'),

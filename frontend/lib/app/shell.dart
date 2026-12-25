@@ -340,6 +340,22 @@ final class _TopStatusBarState extends ConsumerState<TopStatusBar> {
     );
   }
 
+  void _selectModel(TaskType task, Route route) {
+    ref.read(sessionControllerProvider.notifier).setTemporaryRoute(task, route);
+    for (final provider in ref.read(sessionControllerProvider).providers) {
+      if (provider.providerId != route.providerId ||
+          provider.adapterType != AdapterType.llama_cpp_local) {
+        continue;
+      }
+      unawaited(
+        ref
+            .read(providersControllerProvider.notifier)
+            .loadLocalProvider(provider, modelId: route.modelId),
+      );
+      return;
+    }
+  }
+
   Future<void> _unloadLocalRuntime() async {
     final returned = await ref
         .read(providersControllerProvider.notifier)
@@ -446,9 +462,7 @@ final class _TopStatusBarState extends ConsumerState<TopStatusBar> {
               const SizedBox(width: 12),
               PopupMenuButton<Route>(
                 enabled: session.providers.isNotEmpty && task != null,
-                onSelected: (value) => ref
-                    .read(sessionControllerProvider.notifier)
-                    .setTemporaryRoute(task!, value),
+                onSelected: (value) => _selectModel(task!, value),
                 itemBuilder: (_) => [
                   for (final item in session.providers)
                     for (final model in item.models)

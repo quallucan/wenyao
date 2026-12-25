@@ -270,6 +270,150 @@ final class GgufInspectResponse extends JsonDto {
   };
 }
 
+final class GgufScanDirectoryItem extends JsonDto {
+  const GgufScanDirectoryItem({
+    required this.modelId,
+    required this.relativePath,
+    required this.fileName,
+    required this.filePath,
+    required this.fileSizeBytes,
+    required this.ggufVersion,
+    required this.architecture,
+    required this.modelName,
+    required this.sizeLabel,
+    required this.quantization,
+    required this.blockCount,
+    required this.trainingContextLength,
+    required this.hasChatTemplate,
+    required this.supportsThinking,
+    required this.estimatedVramMb,
+    required this.recommendedCtxSize,
+    required this.recommendedDeviceMode,
+    required this.recommendedGpuLayers,
+  });
+
+  final String modelId;
+  final String relativePath;
+  final String fileName;
+  final String filePath;
+  final int fileSizeBytes;
+  final int ggufVersion;
+  final String? architecture;
+  final String? modelName;
+  final String? sizeLabel;
+  final String? quantization;
+  final int? blockCount;
+  final int? trainingContextLength;
+  final bool hasChatTemplate;
+  final bool supportsThinking;
+  final int estimatedVramMb;
+  final int recommendedCtxSize;
+  final LocalDeviceMode recommendedDeviceMode;
+  final int recommendedGpuLayers;
+
+  factory GgufScanDirectoryItem.fromJson(Json json) {
+    checkKeys(
+      json,
+      required: {
+        'model_id',
+        'relative_path',
+        'file_name',
+        'file_path',
+        'file_size_bytes',
+        'gguf_version',
+        'architecture',
+        'model_name',
+        'size_label',
+        'quantization',
+        'block_count',
+        'training_context_length',
+        'has_chat_template',
+        'supports_thinking',
+        'estimated_vram_mb',
+        'recommended_ctx_size',
+        'recommended_device_mode',
+        'recommended_gpu_layers',
+      },
+    );
+    return GgufScanDirectoryItem(
+      modelId: stringValue(json['model_id']),
+      relativePath: stringValue(json['relative_path']),
+      fileName: stringValue(json['file_name']),
+      filePath: stringValue(json['file_path']),
+      fileSizeBytes: intValue(json['file_size_bytes']),
+      ggufVersion: intValue(json['gguf_version']),
+      architecture: nullableString(json['architecture']),
+      modelName: nullableString(json['model_name']),
+      sizeLabel: nullableString(json['size_label']),
+      quantization: nullableString(json['quantization']),
+      blockCount: nullableInt(json['block_count']),
+      trainingContextLength: nullableInt(json['training_context_length']),
+      hasChatTemplate: boolValue(json['has_chat_template']),
+      supportsThinking: boolValue(json['supports_thinking']),
+      estimatedVramMb: intValue(json['estimated_vram_mb']),
+      recommendedCtxSize: intValue(json['recommended_ctx_size']),
+      recommendedDeviceMode: enumValue(
+        json['recommended_device_mode'],
+        LocalDeviceMode.values,
+      ),
+      recommendedGpuLayers: _signedIntValue(
+        json['recommended_gpu_layers'],
+        'recommended_gpu_layers',
+      ),
+    );
+  }
+
+  @override
+  Json toJson() => {
+    'model_id': modelId,
+    'relative_path': relativePath,
+    'file_name': fileName,
+    'file_path': filePath,
+    'file_size_bytes': fileSizeBytes,
+    'gguf_version': ggufVersion,
+    'architecture': architecture,
+    'model_name': modelName,
+    'size_label': sizeLabel,
+    'quantization': quantization,
+    'block_count': blockCount,
+    'training_context_length': trainingContextLength,
+    'has_chat_template': hasChatTemplate,
+    'supports_thinking': supportsThinking,
+    'estimated_vram_mb': estimatedVramMb,
+    'recommended_ctx_size': recommendedCtxSize,
+    'recommended_device_mode': recommendedDeviceMode.name,
+    'recommended_gpu_layers': recommendedGpuLayers,
+  };
+}
+
+final class GgufScanDirectoryResponse extends JsonDto {
+  const GgufScanDirectoryResponse({
+    required this.directoryPath,
+    required this.items,
+    required this.skippedFiles,
+  });
+
+  final String directoryPath;
+  final List<GgufScanDirectoryItem> items;
+  final List<String> skippedFiles;
+
+  factory GgufScanDirectoryResponse.fromJson(Json json) {
+    checkKeys(json, required: {'directory_path', 'items', 'skipped_files'});
+    return GgufScanDirectoryResponse(
+      directoryPath: stringValue(json['directory_path']),
+      items: dtoList(json['items'], GgufScanDirectoryItem.fromJson),
+      skippedFiles: stringList(json['skipped_files']),
+    );
+  }
+
+  @override
+  Json toJson() => {
+    'directory_path': directoryPath,
+    'items': items.map((item) => item.toJson()).toList(),
+    'skipped_files': skippedFiles,
+  };
+}
+
 int _signedIntValue(Object? value, [String field = 'value']) {
   if (value is! int || value < -9007199254740991 || value > 9007199254740991) {
     throw FormatException('$field must be a safe integer');

@@ -391,6 +391,13 @@ class ApiClient {
     GgufInspectResponse.fromJson,
     body: {'model_path': modelPath},
   );
+  Future<GgufScanDirectoryResponse> scanGgufDirectory(String directoryPath) =>
+      _json(
+        'POST',
+        '/local-runtime/scan-directory',
+        GgufScanDirectoryResponse.fromJson,
+        body: {'directory_path': directoryPath},
+      );
   Future<LocalRuntimeStatus> loadLocalModel(
     String providerId, {
     String? modelId,

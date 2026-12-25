@@ -32,6 +32,7 @@ final class _LocalRuntimeAdapter implements HttpClientAdapter {
     requests.add(options);
     final payload = switch (options.path) {
       '/local-runtime/inspect-gguf' => _ggufPayload,
+      '/local-runtime/scan-directory' => _directoryPayload(),
       _ => _runtimePayload(),
     };
     return ResponseBody.fromBytes(
@@ -105,6 +106,65 @@ const _ggufPayload = <String, Object?>{
   'recommended_device_mode': 'gpu',
   'recommended_gpu_layers': 28,
 };
+
+Map<String, Object?> _directoryPayload({
+  bool empty = false,
+  List<String> skippedFiles = const [],
+}) => {
+  'directory_path': r'C:\Models\llama',
+  'items': empty
+      ? const <Object?>[]
+      : const <Object?>[
+          {
+            'model_id': 'MiniCPM5-2B-F16',
+            'relative_path': 'MiniCPM5-2B-F16.gguf',
+            'file_name': 'MiniCPM5-2B-F16.gguf',
+            'file_path': r'C:\Models\llama\MiniCPM5-2B-F16.gguf',
+            'file_size_bytes': 5039006688,
+            'gguf_version': 3,
+            'architecture': 'llama',
+            'model_name': 'MiniCPM5 2.6B',
+            'size_label': null,
+            'quantization': 'F16',
+            'block_count': 42,
+            'training_context_length': 131072,
+            'has_chat_template': true,
+            'supports_thinking': true,
+            'estimated_vram_mb': 5230,
+            'recommended_ctx_size': 8192,
+            'recommended_device_mode': 'gpu',
+            'recommended_gpu_layers': -1,
+          },
+          {
+            'model_id': 'Qwen3-8B-Q4_K_M',
+            'relative_path': 'Qwen3-8B-Q4_K_M.gguf',
+            'file_name': 'Qwen3-8B-Q4_K_M.gguf',
+            'file_path': r'C:\Models\llama\Qwen3-8B-Q4_K_M.gguf',
+            'file_size_bytes': 5368709120,
+            'gguf_version': 3,
+            'architecture': 'qwen3',
+            'model_name': 'Qwen3 8B',
+            'size_label': '8B',
+            'quantization': 'Q4_K_M',
+            'block_count': 36,
+            'training_context_length': 32768,
+            'has_chat_template': true,
+            'supports_thinking': false,
+            'estimated_vram_mb': 6144,
+            'recommended_ctx_size': 16384,
+            'recommended_device_mode': 'gpu',
+            'recommended_gpu_layers': 24,
+          },
+        ],
+  'skipped_files': skippedFiles,
+};
+
+GgufScanDirectoryResponse _directoryScan({
+  bool empty = false,
+  List<String> skippedFiles = const [],
+}) => GgufScanDirectoryResponse.fromJson(
+  _directoryPayload(empty: empty, skippedFiles: skippedFiles),
+);
 
 LocalRuntimeStatus _runtime({bool loaded = false}) =>
     LocalRuntimeStatus.fromJson(_runtimePayload(loaded: loaded));
@@ -243,6 +303,15 @@ void main() {
     });
     expect(sparse.modelName, isNull);
     expect(GgufInspectResponse.fromJson(sparse.toJson()), sparse);
+
+    final scan = _directoryScan(skippedFiles: const ['broken.gguf']);
+    expect(scan.items, hasLength(2));
+    expect(scan.items.first.modelId, 'MiniCPM5-2B-F16');
+    expect(scan.items.first.relativePath, 'MiniCPM5-2B-F16.gguf');
+    expect(scan.items.first.recommendedGpuLayers, -1);
+    expect(scan.items.last.supportsThinking, isFalse);
+    expect(GgufScanDirectoryResponse.fromJson(scan.toJson()), scan);
+    expect(scan.toJson()['skipped_files'], ['broken.gguf']);
   });
 
   test(
@@ -297,6 +366,8 @@ void main() {
 
       await client.localRuntimeStatus();
       await client.inspectGguf('/models/qwen3.5-7b.gguf');
+      final scan = await client.scanGgufDirectory(r'C:\Models\llama');
+      expect(scan.items, hasLength(2));
       await client.loadLocalModel('p-local', modelId: 'qwen3.5-7b');
       await client.unloadLocalModel();
 
@@ -306,6 +377,9 @@ void main() {
       final inspect = request('/local-runtime/inspect-gguf');
       expect(inspect.method, 'POST');
       expect(inspect.data, {'model_path': '/models/qwen3.5-7b.gguf'});
+      final scanRequest = request('/local-runtime/scan-directory');
+      expect(scanRequest.method, 'POST');
+      expect(scanRequest.data, {'directory_path': r'C:\Models\llama'});
       final load = request('/local-runtime/load');
       expect(load.method, 'POST');
       expect(load.data, {'provider_id': 'p-local', 'model_id': 'qwen3.5-7b'});
@@ -327,6 +401,8 @@ void main() {
     ProviderDto? saved;
     when(() => api.localRuntimeStatus()).thenAnswer((_) async => _runtime());
     when(() => api.inspectGguf(any())).thenAnswer((_) async => _inspection());
+    when(() => api.scanGgufDirectory(any()))
+        .thenAnswer((_) async => _directoryScan());
     when(() => api.createProvider(any())).thenAnswer((invocation) async {
       submitted = invocation.positionalArguments.single as ProviderWrite;
       saved = _savedProvider(submitted!, 'p-local');
@@ -416,10 +492,143 @@ void main() {
     expect(submitted!.apiKey, same(undefined));
     expect(submitted!.headers, same(undefined));
     verify(() => api.inspectGguf('/models/qwen3.5-7b.gguf')).called(1);
+    verifyNever(() => api.scanGgufDirectory(any()));
     verify(() => api.createProvider(any())).called(1);
     verifyNever(() => api.providerModels(any()));
     expect(find.byType(ProviderEditDialog), findsNothing);
   });
+
+  testWidgets('GGUF folder scan selects models and saves the folder provider', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _MockApiClient();
+    ProviderWrite? submitted;
+    ProviderDto? saved;
+    when(() => api.localRuntimeStatus()).thenAnswer((_) async => _runtime());
+    when(() => api.scanGgufDirectory(any()))
+        .thenAnswer((_) async => _directoryScan());
+    when(() => api.inspectGguf(any())).thenAnswer((_) async => _inspection());
+    when(() => api.createProvider(any())).thenAnswer((invocation) async {
+      submitted = invocation.positionalArguments.single as ProviderWrite;
+      saved = _savedProvider(submitted!, 'p-local');
+      return saved!;
+    });
+    when(() => api.listProviders())
+        .thenAnswer((_) async => [if (saved != null) saved!]);
+
+    await tester.pumpWidget(
+      testPage(const ProvidersPanel(), session: readySession(client: api)),
+    );
+    await tester.tap(find.text('新增 Provider'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('preset-local-gguf')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('local-gguf-path-input')),
+      r'C:\Models\llama',
+    );
+    await tester.tap(find.byKey(const Key('local-gguf-inspect-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('local-gguf-folder-results')), findsOneWidget);
+    expect(find.byKey(const Key('local-gguf-metadata-card')), findsNothing);
+    expect(find.text('已扫描发现 2 个模型'), findsOneWidget);
+    for (final modelId in ['MiniCPM5-2B-F16', 'Qwen3-8B-Q4_K_M']) {
+      expect(find.byKey(Key('local-gguf-item-$modelId')), findsOneWidget);
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(Key('local-gguf-item-$modelId')),
+            )
+            .value,
+        isTrue,
+      );
+    }
+    expect(find.textContaining('MiniCPM5 2.6B（MiniCPM5-2B-F16）'), findsWidgets);
+    expect(find.textContaining('Qwen3 8B（Qwen3-8B-Q4_K_M）'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('local-gguf-item-Qwen3-8B-Q4_K_M')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const Key('local-gguf-item-Qwen3-8B-Q4_K_M')),
+          )
+          .value,
+      isFalse,
+    );
+
+    await tester.ensureVisible(find.text('保存'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(submitted, isNotNull);
+    expect(submitted!.name, '本地模型（llama）');
+    expect(submitted!.models.map((model) => model.modelId), [
+      'MiniCPM5-2B-F16',
+    ]);
+    expect(submitted!.models.single.contextWindow, 8192);
+    expect(submitted!.models.single.maxTokens, 4096);
+    expect(submitted!.models.single.timeoutSeconds, 300);
+    final engine = submitted!.localEngine! as LocalEngineConfig;
+    expect(engine.modelPath, r'C:\Models\llama');
+    expect(engine.deviceMode, LocalDeviceMode.gpu);
+    expect(engine.ctxSize, 8192);
+    expect(engine.nGpuLayers, -1);
+    verify(() => api.scanGgufDirectory(r'C:\Models\llama')).called(1);
+    verifyNever(() => api.inspectGguf(any()));
+    verify(() => api.createProvider(any())).called(1);
+  });
+
+  testWidgets(
+    'GGUF folder scan shows skipped files and an empty-folder notice',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _MockApiClient();
+      when(() => api.localRuntimeStatus()).thenAnswer((_) async => _runtime());
+      when(() => api.scanGgufDirectory(any())).thenAnswer(
+        (_) async => _directoryScan(
+          empty: true,
+          skippedFiles: const ['broken.gguf', 'corrupt.gguf'],
+        ),
+      );
+
+      await tester.pumpWidget(
+        testPage(const ProvidersPanel(), session: readySession(client: api)),
+      );
+      await tester.tap(find.text('新增 Provider'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('preset-local-gguf')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('local-gguf-path-input')),
+        r'C:\Models\llama',
+      );
+      await tester.tap(find.byKey(const Key('local-gguf-inspect-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('local-gguf-folder-results')),
+        findsOneWidget,
+      );
+      expect(find.text('已扫描发现 0 个模型'), findsOneWidget);
+      expect(
+        find.text('该文件夹下未找到可用的 .gguf 模型文件（已自动跳过 mmproj 与分片副文件）'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('已跳过 2 个损坏或无效文件：broken.gguf、corrupt.gguf'),
+        findsOneWidget,
+      );
+      expect(find.text('尚未添加模型。'), findsOneWidget);
+      verify(() => api.scanGgufDirectory(r'C:\Models\llama')).called(1);
+    },
+  );
 
   testWidgets('official model fetch saves an entered API key before fetching', (
     tester,
@@ -528,6 +737,117 @@ void main() {
     verify(() => api.loadLocalModel('p-local', modelId: 'qwen3.5-7b'))
         .called(1);
     verify(() => api.unloadLocalModel()).called(1);
+  });
+
+  testWidgets('multi-model local card preloads the selected folder model', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _MockApiClient();
+    final provider = ProviderDto(
+      name: 'Local Folder',
+      adapterType: AdapterType.llama_cpp_local,
+      baseUrl: 'http://127.0.0.1/v1',
+      isLocal: true,
+      models: [
+        ModelProfile(modelId: 'MiniCPM5-2B-F16', contextWindow: 8192),
+        ModelProfile(modelId: 'Qwen3-8B-Q4_K_M', contextWindow: 16384),
+      ],
+      providerId: 'p-local',
+      hasApiKey: false,
+      headerNames: const [],
+      createdAt: DateTime.utc(2026),
+      localEngine: const LocalEngineConfig(
+        modelPath: r'C:\Models\llama',
+        deviceMode: LocalDeviceMode.gpu,
+        deviceId: 'cuda:0',
+        ctxSize: 8192,
+      ),
+    );
+    final loadedRuntime = LocalRuntimeStatus.fromJson({
+      ..._runtimePayload(loaded: true),
+      'loaded_model_id': 'Qwen3-8B-Q4_K_M',
+      'loaded_model_name': 'Qwen3 8B',
+    });
+    when(() => api.localRuntimeStatus()).thenAnswer((_) async => _runtime());
+    when(() => api.loadLocalModel('p-local', modelId: 'Qwen3-8B-Q4_K_M'))
+        .thenAnswer((_) async => loadedRuntime);
+
+    await tester.pumpWidget(
+      testPage(
+        const ProvidersPanel(),
+        session: readySession(client: api, providers: [provider]),
+      ),
+    );
+    await tester.tap(find.text('Local Folder · 内置 llama.cpp（本地 GGUF）'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(r'模型文件夹：C:\Models\llama（已配置 2 个模型）'), findsOneWidget);
+    expect(find.text('扫描新模型 / 拉取模型'), findsOneWidget);
+    final dropdownKey = const Key('local-preload-model-p-local');
+    expect(
+      tester.widget<DropdownButton<String>>(find.byKey(dropdownKey)).value,
+      'MiniCPM5-2B-F16',
+    );
+    await tester.tap(find.byKey(dropdownKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Qwen3-8B-Q4_K_M').last);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DropdownButton<String>>(find.byKey(dropdownKey)).value,
+      'Qwen3-8B-Q4_K_M',
+    );
+
+    await tester.tap(find.text('预热加载模型'));
+    await tester.pumpAndSettle();
+
+    verify(() => api.loadLocalModel('p-local', modelId: 'Qwen3-8B-Q4_K_M'))
+        .called(1);
+    expect(find.text('已加载：Qwen3 8B（cuda:0）'), findsOneWidget);
+  });
+
+  testWidgets('top bar lists folder models and hot-swaps the selected model', (
+    tester,
+  ) async {
+    final api = _MockApiClient();
+    final provider = _savedProvider(
+      const ProviderWrite(
+        name: 'Folder Top',
+        adapterType: AdapterType.llama_cpp_local,
+        baseUrl: 'http://127.0.0.1/v1',
+        isLocal: true,
+        models: [
+          ModelProfile(modelId: 'MiniCPM5-2B-F16', contextWindow: 8192),
+          ModelProfile(modelId: 'Qwen3-8B-Q4_K_M', contextWindow: 16384),
+        ],
+        localEngine: LocalEngineConfig(modelPath: r'C:\Models\llama'),
+      ),
+      'p-local',
+    );
+    when(() => api.localRuntimeStatus()).thenAnswer((_) async => _runtime());
+    when(() => api.loadLocalModel('p-local', modelId: 'Qwen3-8B-Q4_K_M'))
+        .thenAnswer((_) async => _runtime(loaded: true));
+
+    await tester.pumpWidget(
+      testPage(
+        const TopStatusBar(task: TaskType.word),
+        session: readySession(client: api, providers: [provider]),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Folder Top · MiniCPM5-2B-F16'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Folder Top · MiniCPM5-2B-F16'), findsWidgets);
+    expect(find.text('Folder Top · Qwen3-8B-Q4_K_M'), findsOneWidget);
+    await tester.tap(find.text('Folder Top · Qwen3-8B-Q4_K_M'));
+    await tester.pumpAndSettle();
+
+    verify(() => api.loadLocalModel('p-local', modelId: 'Qwen3-8B-Q4_K_M'))
+        .called(1);
+    expect(find.text('Folder Top · Qwen3-8B-Q4_K_M'), findsOneWidget);
   });
 
   testWidgets(
