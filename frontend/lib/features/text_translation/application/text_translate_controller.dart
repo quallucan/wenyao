@@ -7,6 +7,7 @@ import 'package:ai_translator/core/language/rule_b_prefix.dart';
 import 'package:ai_translator/core/network/api_exception.dart';
 import 'package:ai_translator/features/dictionary/application/dictionary_controller.dart';
 import 'package:ai_translator/features/history/application/history_controller.dart';
+import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,6 +107,7 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
     setRoute(route);
     await submit();
   }
+
   void setGlossaryIds(Iterable<String> ids) {
     final ordered = <String>[];
     for (final id in ids) {
@@ -141,6 +143,11 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
     final route = routes.routeExists(state.route)
         ? state.route
         : routes.routeFor(TaskType.text);
+    unawaited(
+      ref
+          .read(providersControllerProvider.notifier)
+          .refreshLocalRuntimeForRoute(route),
+    );
     final requestId = client.context.newRequestId();
     state = state.copyWith(
       status: TranslationRunStatus.submitting,
@@ -223,6 +230,11 @@ final class TextTranslateController extends Notifier<TextTranslationState> {
         );
       }
     } finally {
+      unawaited(
+        ref
+            .read(providersControllerProvider.notifier)
+            .refreshLocalRuntimeForRoute(route),
+      );
       ref.read(operationTrackerProvider.notifier).instant(false);
       ref.read(subscriptionRegistryProvider.notifier).remove(token);
       _cancelToken = null;

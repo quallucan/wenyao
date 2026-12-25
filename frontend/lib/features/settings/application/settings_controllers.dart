@@ -341,6 +341,35 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
     }
   }
 
+  Future<void> refreshLocalRuntimeSilently() async {
+    final session = ref.read(sessionControllerProvider);
+    final client = session.client;
+    if (client == null ||
+        !session.providers.any(
+          (provider) => provider.adapterType == AdapterType.llama_cpp_local,
+        )) {
+      return;
+    }
+    try {
+      final runtime = await client.localRuntimeStatus();
+      state = state.copyWith(localRuntime: runtime, error: state.error);
+    } catch (_) {
+      // Background synchronization must never surface errors in unrelated UI.
+    }
+  }
+
+  Future<void> refreshLocalRuntimeForRoute(Route? route) async {
+    if (route == null) return;
+    final session = ref.read(sessionControllerProvider);
+    final usesLocalRuntime = session.providers.any(
+      (provider) =>
+          provider.providerId == route.providerId &&
+          provider.adapterType == AdapterType.llama_cpp_local,
+    );
+    if (!usesLocalRuntime) return;
+    await refreshLocalRuntimeSilently();
+  }
+
   Future<GgufInspectResponse?> inspectGguf(String modelPath) async {
     state = state.copyWith(localBusy: true);
     try {
@@ -371,16 +400,18 @@ final class ProvidersController extends Notifier<ProvidersEditState> {
   }
 
   Future<LocalRuntimeStatus?> unloadLocalRuntime() async {
-    state = state.copyWith(localBusy: true);
+    state = state.copyWith(localBusy: true, error: null);
     try {
       final runtime = await _client.unloadLocalModel();
-      state = state.copyWith(localRuntime: runtime);
+      state = state.copyWith(
+        localRuntime: runtime,
+        localBusy: false,
+        error: null,
+      );
       return runtime;
     } catch (error) {
-      state = state.copyWith(error: _friendlyError(error));
+      state = state.copyWith(localBusy: false, error: _friendlyError(error));
       return null;
-    } finally {
-      state = state.copyWith(localBusy: false, error: state.error);
     }
   }
 }

@@ -222,8 +222,24 @@ const customProviderPreset = ProviderPreset(
   isLocal: false,
 );
 
-final class ProvidersPanel extends ConsumerWidget {
+final class ProvidersPanel extends ConsumerStatefulWidget {
   const ProvidersPanel({super.key});
+
+  @override
+  ConsumerState<ProvidersPanel> createState() => _ProvidersPanelState();
+}
+
+final class _ProvidersPanelState extends ConsumerState<ProvidersPanel> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(providersControllerProvider.notifier)
+          .refreshLocalRuntimeSilently();
+    });
+  }
 
   Future<void> _addProvider(BuildContext context) async {
     final preset = await showDialog<ProviderPreset>(
@@ -298,7 +314,7 @@ final class ProvidersPanel extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final session = ref.watch(sessionControllerProvider);
     final state = ref.watch(providersControllerProvider);
     return Column(
@@ -313,6 +329,23 @@ final class ProvidersPanel extends ConsumerWidget {
               icon: const Icon(Icons.add),
               label: const Text('新增 Provider'),
             ),
+            if (state.localRuntime?.status == 'ready')
+              OutlinedButton.icon(
+                key: const Key('settings-quick-unload-local-model'),
+                onPressed: state.localBusy
+                    ? null
+                    : () => ref
+                          .read(providersControllerProvider.notifier)
+                          .unloadLocalRuntime(),
+                icon: state.localBusy
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.eject_rounded),
+                label: Text(state.localBusy ? '卸载中…' : '一键卸载本地模型'),
+              ),
           ],
         ),
         if (state.error != null)
