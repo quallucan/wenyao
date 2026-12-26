@@ -1,5 +1,4 @@
 import json
-import os
 import sys
 from contextlib import redirect_stdout
 
@@ -9,7 +8,9 @@ from . import Parser
 
 
 def run(fmt):
-    if os.name != "nt":
+    # Darwin's dyld_shared_cache reserves several GiB of virtual address space.
+    # private_process still isolates the worker and kills its process group on timeout.
+    if sys.platform.startswith("linux"):
         import resource
 
         resource.setrlimit(resource.RLIMIT_AS, (1536 << 20,) * 2)

@@ -1,6 +1,9 @@
 import io
 import json
+import sys
 import zipfile
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pymupdf
 import pytest
@@ -13,8 +16,26 @@ from app.core.errors import AppError
 from app.core.errors import ErrorCode as E
 from app.documents.chunking import Budget, chains, chunk
 from app.documents.ir import DocumentIR, markdown
-from app.documents.parsers import Limits, Parser, identify, parse_isolated
+from app.documents.parsers import Limits, Parser, identify, parse_isolated, worker
 from app.documents.parsers.pdf import caption_label
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_worker_address_space_limit(monkeypatch, platform):
+    resource = SimpleNamespace(RLIMIT_AS=object(), setrlimit=Mock())
+    output = io.BytesIO()
+    monkeypatch.setitem(sys.modules, "resource", resource)
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(b"Quantum physics")))
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(buffer=output))
+
+    worker.run("txt")
+
+    assert "ir" in json.loads(output.getvalue())
+    if platform == "linux":
+        resource.setrlimit.assert_called_once_with(resource.RLIMIT_AS, (1536 << 20,) * 2)
+    else:
+        resource.setrlimit.assert_not_called()
 
 
 def pdf(*, scan=False, password=False, mixed=False):
