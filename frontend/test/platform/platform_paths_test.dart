@@ -119,6 +119,7 @@ void main() {
         'XDG_CACHE_HOME': cache,
       },
       isWindows: false,
+      isMacOS: false,
       homeDirectory: home,
       resolvedExecutable: p.join(temp.path, 'ai_translator'),
     );

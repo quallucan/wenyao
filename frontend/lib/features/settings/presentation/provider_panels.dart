@@ -40,6 +40,12 @@ String modelOriginDisplayLabel(ModelOrigin origin) => switch (origin) {
   ModelOrigin.both => '已配置（远端可用）',
 };
 
+String _folderDisplayName(String directoryPath) => directoryPath
+    .replaceAll('\\', '/')
+    .replaceFirst(RegExp(r'/+$'), '')
+    .split('/')
+    .last;
+
 String _formatTokenCount(int tokens) => tokens.toString().replaceAllMapped(
   RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
   (match) => '${match[1]},',
@@ -1268,7 +1274,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
         if (currentName.isEmpty ||
             currentName == localGgufProviderPreset.name ||
             currentName == widget.preset?.name) {
-          final folderName = path.basename(result.directoryPath);
+          final folderName = _folderDisplayName(result.directoryPath);
           name.text = folderName.isEmpty ? '本地模型' : '本地模型（$folderName）';
         }
         if (widget.original == null && result.items.isNotEmpty) {
