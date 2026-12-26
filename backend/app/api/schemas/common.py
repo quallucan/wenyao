@@ -41,7 +41,7 @@ class Health(DTO):
 
 class Info(DTO):
     mode: Literal["sidecar", "remote"]
-    platform: Literal["windows", "linux"]
+    platform: Literal["windows", "linux", "macos"]
     arch: Literal["x64"]
     detectors: list[Name]
     export_engines: list[Name]

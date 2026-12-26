@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -54,11 +55,15 @@ class MemorySecretStore:
 
 
 def native_keyring():
-    if os.name == "nt":
+    if sys.platform == "win32":
         from keyring.backends.Windows import WinVaultKeyring
 
         backend = WinVaultKeyring()
         backend.persist = "local machine"
+    elif sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+
+        backend = Keyring()
     else:
         from keyring.backends.SecretService import Keyring
 
@@ -81,6 +86,7 @@ class KeyringSecretStore:
         if (type(b).__module__, type(b).__name__) not in {
             ("keyring.backends.Windows", "WinVaultKeyring"),
             ("keyring.backends.SecretService", "Keyring"),
+            ("keyring.backends.macOS", "Keyring"),
         } or b.priority <= 0:
             raise ValueError("untrusted backend")
         if action == "probe":

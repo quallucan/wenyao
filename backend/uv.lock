@@ -9,7 +9,7 @@ resolution-markers = [
 
 [[package]]
 name = "ai-translator-backend"
-version = "0.1.0a3"
+version = "0.1.0b1"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },

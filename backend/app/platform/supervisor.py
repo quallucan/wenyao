@@ -9,6 +9,7 @@ import signal
 import socket
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import replace
 from ipaddress import ip_address
@@ -123,6 +124,19 @@ def watchdog(stream, latch):
     threading.Thread(target=watch, name="stdin-eof", daemon=True).start()
 
 
+def parent_watchdog(pid, latch):
+    loop = asyncio.get_running_loop()
+
+    def watch():
+        while not latch.is_set() and not loop.is_closed():
+            if os.getppid() != pid:
+                loop.call_soon_threadsafe(latch.set)
+                return
+            time.sleep(1.0)
+
+    threading.Thread(target=watch, name="parent-pid", daemon=True).start()
+
+
 def ready(config, *, pid: int):
     payload = {
         "event": "ready",
@@ -191,6 +205,8 @@ async def supervise(options, app_factory):
         stream = os.fdopen(os.dup(sys.stdin.fileno()), "rb", buffering=0)
         token = read_token(stream)
         watchdog(stream, latch)
+        if sys.platform == "darwin":
+            parent_watchdog(options.parent_pid, latch)
         config = Config(token=token, parent_pid=options.parent_pid)
     else:
         reported_pid = os.getpid()
