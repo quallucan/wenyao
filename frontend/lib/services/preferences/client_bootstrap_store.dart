@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:flutter/foundation.dart';
 
 enum TextNewlineShortcut {
   enter,
@@ -12,7 +13,8 @@ enum TextNewlineShortcut {
     TextNewlineShortcut.ctrlOrShiftEnter => 'ctrl_shift_enter',
   };
 
-  static String get _primaryModifierLabel => Platform.isMacOS ? '⌘' : 'Ctrl';
+  static String get _primaryModifierLabel =>
+      defaultTargetPlatform == TargetPlatform.macOS ? '⌘' : 'Ctrl';
 
   String get displayLabel => switch (this) {
     TextNewlineShortcut.enter => 'Enter',
