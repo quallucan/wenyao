@@ -394,7 +394,17 @@ def parse(source, limits):
             grids = []
             drawings = p.get_drawings()
             if has_table_rules(drawings):
-                for t in p.find_tables(paths=drawings).tables:
+                tables = p.find_tables(paths=drawings).tables
+                if not tables:
+                    # Three-line tables lack vertical rules. Infer columns from
+                    # aligned text, allowing padding above and below the glyphs.
+                    tables = p.find_tables(
+                        paths=drawings,
+                        vertical_strategy="text",
+                        min_words_vertical=2,
+                        intersection_y_tolerance=12,
+                    ).tables
+                for t in tables:
                     cells = t.extract()
                     if any(value and value.strip() for row in cells for value in row):
                         grids.append(fitz.Rect(t.bbox))
