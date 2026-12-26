@@ -63,6 +63,17 @@ final class CapturingAdapter implements HttpClientAdapter {
         'ttft_ms': 1,
         'stream': true,
       };
+    } else if (path == '/local-runtime/status' ||
+        path == '/local-runtime/unload') {
+      payload = _localRuntimeStatus.toJson();
+    } else if (path == '/local-runtime/inspect-gguf') {
+      payload = _ggufInspectResponse.toJson();
+    } else if (path == '/local-runtime/scan-directory') {
+      payload = const GgufScanDirectoryResponse(
+        directoryPath: '/models',
+        items: [],
+        skippedFiles: [],
+      ).toJson();
     } else if (path == '/glossaries') {
       payload = _glossary;
     } else {
@@ -117,6 +128,45 @@ const _glossary = {
   'glossary_id': '00000000-0000-4000-8000-000000000005',
   'created_at': '2026-12-20T00:00:00.000Z',
 };
+
+const _localRuntimeStatus = LocalRuntimeStatus(
+  runtimeAvailable: true,
+  runtimeVariant: 'metal',
+  llamaVersion: 'test',
+  cpuPhysicalCores: 8,
+  cpuLogicalCores: 8,
+  totalRamMb: 16384,
+  availableRamMb: 8192,
+  devices: [],
+  recommendedDeviceId: null,
+  status: 'idle',
+  loadedProviderId: null,
+  loadedModelId: null,
+  loadedModelName: null,
+  activeDevice: null,
+  activeBackend: null,
+  activeCtxSize: null,
+  pid: null,
+  errorMessage: null,
+);
+const _ggufInspectResponse = GgufInspectResponse(
+  fileName: 'model.gguf',
+  filePath: '/models/model.gguf',
+  fileSizeBytes: 1024,
+  ggufVersion: 3,
+  architecture: 'llama',
+  modelName: 'model',
+  sizeLabel: '1B',
+  quantization: 'Q4_K_M',
+  blockCount: 1,
+  trainingContextLength: 4096,
+  hasChatTemplate: true,
+  supportsThinking: false,
+  estimatedVramMb: 1024,
+  recommendedCtxSize: 4096,
+  recommendedDeviceMode: LocalDeviceMode.auto,
+  recommendedGpuLayers: 0,
+);
 
 void main() {
   late CapturingAdapter adapter;
@@ -203,6 +253,32 @@ void main() {
     expect(
       last('/providers/provider/test').receiveTimeout,
       const Duration(seconds: 620),
+    );
+  });
+
+  test('local runtime endpoints use 60-second receive timeouts', () async {
+    await client.localRuntimeStatus();
+    expect(
+      last('/local-runtime/status').receiveTimeout,
+      const Duration(seconds: 60),
+    );
+
+    await client.inspectGguf('/models/model.gguf');
+    expect(
+      last('/local-runtime/inspect-gguf').receiveTimeout,
+      const Duration(seconds: 60),
+    );
+
+    await client.scanGgufDirectory('/models');
+    expect(
+      last('/local-runtime/scan-directory').receiveTimeout,
+      const Duration(seconds: 60),
+    );
+
+    await client.unloadLocalModel();
+    expect(
+      last('/local-runtime/unload').receiveTimeout,
+      const Duration(seconds: 60),
     );
   });
 
