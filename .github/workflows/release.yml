@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.1.0-alpha3)"
+        description: "Release version (e.g. 0.1.0-beta1)"
         required: true
-        default: "0.1.0-alpha3"
+        default: "0.1.0-beta1"
 
 permissions:
   contents: write
@@ -127,8 +127,56 @@ jobs:
             dist/release/${{ needs.meta.outputs.version }}/wenyao-cuda_*_amd64.deb
             dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-x86_64.AppImage
 
+  build-macos:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            llama_variant: metal
+          - runner: macos-15-intel
+            arch: x64
+            llama_variant: none
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: master
+          cache: true
+
+      - name: Provision backend & build frozen macOS sidecar (${{ matrix.arch }})
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run python packaging/fetch_export_tools.py --llama-variant "${{ matrix.llama_variant }}"
+          uv run python packaging/build_sidecar.py --llama-variant "${{ matrix.llama_variant }}"
+
+      - name: Build Flutter macOS Release (${{ matrix.arch }})
+        working-directory: frontend
+        run: |
+          flutter pub get
+          flutter build macos --release
+
+      - name: Assemble & smoke-test macOS .dmg (${{ matrix.arch }})
+        run: |
+          chmod +x packaging/macos/build_dmg.sh
+          ./packaging/macos/build_dmg.sh "${{ needs.meta.outputs.version }}" "${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            dist/release/${{ needs.meta.outputs.version }}/Wenyao-*-macos-${{ matrix.arch }}.dmg
+
   publish:
-    needs: [meta, build-windows, build-linux]
+    needs: [meta, build-windows, build-linux, build-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -152,14 +200,14 @@ jobs:
           Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
           print(body)
           PY
-      - name: Verify all 6 release packages & generate SHA256SUMS.txt
+      - name: Verify all 8 release packages & generate SHA256SUMS.txt
         working-directory: release-assets
         run: |
           ls -lh
-          sha256sum *.zip *.exe *.deb *.AppImage > ../SHA256SUMS.txt
+          sha256sum *.zip *.exe *.deb *.AppImage *.dmg > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt .
           cat SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 6
+          test "$(wc -l < SHA256SUMS.txt)" -eq 8
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:

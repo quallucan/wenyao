@@ -2,6 +2,17 @@
 
 All notable changes to **文鳐 (Wenyao)** are documented in this file.
 
+## [0.1.0-beta1] - 2026-12-26
+
+重要更新：新增 macOS 桌面端支持，同时提供 Apple Silicon 和 Intel 两个版本的 `.dmg` 安装包。
+
+- **macOS Apple Silicon（arm64）**：内置 `llama.cpp`（Apple Metal 加速），支持在本地文件夹中直接加载 GGUF 模型进行离线推理。
+- **macOS Intel（x64）**：定位轻量版本，不内置本地推理引擎，完整支持云端 API、外部本地服务（如 Ollama / `llama-server`）、词典查询、文本与文档翻译及离线 Typst PDF 导出。
+
+macOS 端已适配系统钥匙串（Keychain）安全存储 API Key、系统代理自动读取、`⌘` 快捷键以及原生文件选择与拖拽导入。
+
+首次安装提示：当前版本尚未经过 Apple 开发者公证，若 macOS 提示“已损坏”或“无法验证开发者”，请在终端执行 `xattr -cr /Applications/Wenyao.app` 后重新打开。
+
 ## [0.1.0-alpha3] - 2026-12-25
 
 重要更新：此版本引入`llama.cpp`，支持 GGUF 本地大模型推理。功能首发支持安装版，提供 CPU+Vulkan 和 NVIDIA CUDA支持。便携版暂不提供本地推理功能。

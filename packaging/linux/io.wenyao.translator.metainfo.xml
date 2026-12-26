@@ -18,6 +18,11 @@
     <binary>wenyao</binary>
   </provides>
   <releases>
+    <release version="0.1.0-beta1" date="2026-12-26">
+      <description>
+        <p>Beta 1 release (0.1.0-beta1): adds macOS Apple Silicon (with Metal-accelerated llama.cpp local GGUF engine) and macOS Intel (lightweight .dmg without local inference) support, native macOS Keychain, system proxy, Command shortcuts, and offline Typst PDF export across Windows, Linux, and macOS.</p>
+      </description>
+    </release>
     <release version="0.1.0-alpha3" date="2026-12-25">
       <description>
         <p>Local GGUF engine release (0.1.0-alpha3): built-in llama.cpp offline GGUF inference supporting CPU and GPU (Vulkan Standard / NVIDIA CUDA 12 installers), GGUF metadata inspection and VRAM estimation, high-contrast dropdown/popup menus in Light and Dark themes, and first-call API key reliability fixes.</p>

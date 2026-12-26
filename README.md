@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0--alpha3-blue" />
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Linux%20x64-informational" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0--beta1-blue" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-informational" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
 </p>
 
@@ -33,27 +33,29 @@
   - 支持断点续传、暂停/恢复、异常单块重译、上下文超限自动二分与标准模式回退。
 - **内置本地 GGUF 模型引擎（Offline `llama.cpp` Runtime）**：
   - 内置经过 SHA-256 校验的 `llama.cpp` 本地推理引擎，支持直接配置**本地模型文件夹（自动递归解析文件夹内全部 `.gguf` 模型，也兼容单个 `.gguf` 文件）**，无需额外安装 Ollama / LM Studio；
-  - 支持多模型统一管理与顶部栏一键热切换、**CPU / GPU（Vulkan / NVIDIA CUDA 12）** 自由切换与多显卡选择、零加载解析 GGUF 元数据与显存估算、全局顶部栏一键卸载以及空闲自动释放显存。
+  - 支持多模型统一管理与顶部栏一键热切换、**CPU / GPU（Vulkan / NVIDIA CUDA 12 / Apple Metal）** 自由切换与多显卡选择、零加载解析 GGUF 元数据与显存估算、全局顶部栏一键卸载以及空闲自动释放显存。
 - **多提供商与隐私安全（Settings & Security）**：
   - 支持 OpenAI-Compatible、Anthropic、Gemini、DeepSeek、Kimi、Mistral OCR、MinerU OCR、本地 GGUF 引擎（`llama_cpp_local`）及外部本地服务（Ollama / vLLM），支持自动探测提供商返回的模型上下文长度；
-  - **API Key 仅存入系统安全凭据库**（Windows Credential Manager / Linux Secret Service），不落盘明文，日志自动脱敏，支持远程后端与数据去向隐私标识。
+  - **API Key 仅存入系统安全凭据库**（Windows Credential Manager / Linux Secret Service / macOS Keychain），不落盘明文，日志自动脱敏，支持远程后端与数据去向隐私标识。
 
 ---
 
-## 下载与安装（`0.1.0-alpha3`）
+## 下载与安装（`0.1.0-beta1`）
 
-当前公测版本提供 6 种发行形态（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：**便携版（ZIP / AppImage）主打轻量、暂不含内置 `llama.cpp` 本地推理引擎**；**安装版（Setup / `.deb`）提供标准版（CPU + Vulkan）与 CUDA 版（CPU + NVIDIA CUDA 12）双版本**：
+当前公测版本覆盖 **Windows / Linux / macOS** 三大桌面平台，共提供 8 种发行形态（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：**便携版（ZIP / AppImage）与 macOS Intel 版主打轻量、不内置本地推理引擎**；**Windows / Linux 安装版与 macOS Apple Silicon 版内置 `llama.cpp` 本地推理**：
 
 | 平台 | 版本形态 | 发行包 | 适用设备与安装方式 |
 | --- | --- | --- | --- |
-| **Windows x64** | **轻量便携版**（不含本地推理） | `Wenyao-0.1.0-alpha3-win64-portable.zip` | 体积轻量，适合使用云端 API 或外部本地服务的用户；解压至任意可写目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
-| **Windows x64** | **标准安装版**（CPU + Vulkan 本地推理） | `Wenyao-0.1.0-alpha3-win64-setup.exe` | 内置 `llama.cpp`（CPU + Vulkan），适合无独显、Intel/AMD 显卡或轻薄本；双击安装向导即可（支持原地升级） |
-| **Windows x64** | **CUDA 安装版**（CPU + CUDA 12.4 本地推理） | `Wenyao-0.1.0-alpha3-win64-cuda-setup.exe` | 内置 `llama.cpp` + CUDA 12.4 运行库，推荐拥有 NVIDIA 独显且希望本地运行 GGUF 模型的用户（可与标准版无缝覆盖升级） |
-| **Linux x64** | **轻量通用便携版**（不含本地推理） | `Wenyao-0.1.0-alpha3-x86_64.AppImage` | 体积轻量、免安装；执行 `chmod +x Wenyao-0.1.0-alpha3-x86_64.AppImage && ./Wenyao-0.1.0-alpha3-x86_64.AppImage` |
-| **Debian / Ubuntu x64** | **标准安装版**（CPU + Vulkan 本地推理） | `wenyao_0.1.0-alpha3_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-alpha3_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
-| **Debian / Ubuntu x64** | **CUDA 安装版**（CPU + CUDA 12.8 本地推理） | `wenyao-cuda_0.1.0-alpha3_amd64.deb` | 适用 NVIDIA Linux 显卡用户；执行 `sudo apt install ./wenyao-cuda_0.1.0-alpha3_amd64.deb`（声明 `Provides/Replaces: wenyao`，可自动替换标准版） |
+| **Windows x64** | **轻量便携版**（不含本地推理） | `Wenyao-0.1.0-beta1-win64-portable.zip` | 体积轻量，适合使用云端 API 或外部本地服务的用户；解压至任意可写目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
+| **Windows x64** | **标准安装版**（CPU + Vulkan 本地推理） | `Wenyao-0.1.0-beta1-win64-setup.exe` | 内置 `llama.cpp`（CPU + Vulkan），适合无独显、Intel/AMD 显卡或轻薄本；双击安装向导即可（支持原地升级） |
+| **Windows x64** | **CUDA 安装版**（CPU + CUDA 12.4 本地推理） | `Wenyao-0.1.0-beta1-win64-cuda-setup.exe` | 内置 `llama.cpp` + CUDA 12.4 运行库，推荐拥有 NVIDIA 独显且希望本地运行 GGUF 模型的用户（可与标准版无缝覆盖升级） |
+| **macOS Apple Silicon** | **安装版**（CPU + Metal 本地推理） | `Wenyao-0.1.0-beta1-macos-arm64.dmg` | 适用 M1/M2/M3/M4 芯片 Mac，内置 Apple Metal 加速 `llama.cpp`；打开 `.dmg` 将 `Wenyao.app` 拖入「应用程序」即可 |
+| **macOS Intel** | **轻量安装版**（不含本地推理） | `Wenyao-0.1.0-beta1-macos-x64.dmg` | 适用 Intel 芯片 Mac，��量打包不含内置本地推理引擎，完整支持云端 API 与外部本地服务；拖入「应用程序」即可 |
+| **Linux x64** | **轻量通用便携版**（不含本地推理） | `Wenyao-0.1.0-beta1-x86_64.AppImage` | 体积轻量、免安装；执行 `chmod +x Wenyao-0.1.0-beta1-x86_64.AppImage && ./Wenyao-0.1.0-beta1-x86_64.AppImage` |
+| **Debian / Ubuntu x64** | **标准安装版**（CPU + Vulkan 本地推理） | `wenyao_0.1.0-beta1_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-beta1_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
+| **Debian / Ubuntu x64** | **CUDA 安装版**（CPU + CUDA 12.8 本地推理） | `wenyao-cuda_0.1.0-beta1_amd64.deb` | 适用 NVIDIA Linux 显卡用户；执行 `sudo apt install ./wenyao-cuda_0.1.0-beta1_amd64.deb`（声明 `Provides/Replaces: wenyao`，可自动替换标准版） |
 
-> **安全说明**：API Key 始终托管于操作系统凭据库（Windows 凭据管理器 / Linux `gnome-keyring` 或 `kwallet` Secret Service），切换设备时需重新输入。本地 `.gguf` 模型文件由用户自行存放在本机任意目录，不会随配置导出或上传。
+> **安全与首次启动说明**：API Key 始终托管于操作系统凭据库（Windows 凭据管理器 / Linux Secret Service / macOS 钥匙串），切换设备时需重新输入。本地 `.gguf` 模型文件由用户自行存放在本机任意目录，不会随配置导出或上传。macOS 社区公测包暂未经过 Apple 公证，首次打开如遇 Gatekeeper 提示，执行 `xattr -cr /Applications/Wenyao.app` 即可正常启动。
 
 ---
 
@@ -115,13 +117,13 @@
 
 ```text
 wenyao/
-├── frontend/              # Flutter Desktop 前端（Windows & Linux, Riverpod + GoRouter）
+├── frontend/              # Flutter Desktop 前端（Windows / Linux / macOS, Riverpod + GoRouter）
 ├── backend/               # FastAPI + SQLAlchemy (SQLite) + PyMuPDF + Typst/MiTeX + llama.cpp Sidecar 后端
 ├── shared/                # 跨端共享契约：openapi.yaml（43 端点）、languages.json（138 语种）
-├── packaging/             # 发布打包脚本与图标资源（Windows Portable / Standard & CUDA Setup, Linux AppImage / Standard & CUDA .deb）
+├── packaging/             # 发布打包脚本与图标资源（Windows Portable / Setup, macOS DMG, Linux AppImage / .deb）
 ├── docs/design/           # 总体规划、后端设计与前端架构设计文档
 ├── tests/                 # 端到端验证与本地实测脚本
-└── .github/workflows/     # Windows & Ubuntu 24.04 自动 CI 测试与六包 Release 发布流
+└── .github/workflows/     # Windows / Ubuntu 24.04 / macOS (arm64 & Intel) 自动 CI 与八包 Release 发布流
 ```
 
 ---
@@ -164,13 +166,17 @@ uv run python packaging/build_sidecar.py --llama-variant standard
 
 # 2a. Windows：构建 Flutter Release + 轻量便携版 ZIP + 标准/CUDA 安装版 Setup EXE（需 Inno Setup 6）
 cd ../frontend && flutter build windows --release
-cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-alpha3 --edition all
+cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-beta1 --edition all
 
 # 2b. Linux：构建 Flutter Release + 标准/CUDA 安装版 .deb + 轻量便携版 AppImage
 cd ../frontend && flutter build linux --release
 cd ..
-./packaging/linux/build_deb.sh 0.1.0-alpha3 all
-./packaging/linux/build_appimage.sh 0.1.0-alpha3
+./packaging/linux/build_deb.sh 0.1.0-beta1 all
+./packaging/linux/build_appimage.sh 0.1.0-beta1
+
+# 2c. macOS：构建 Flutter Release + .dmg（Apple Silicon 自动内置 Metal 版 llama.cpp；Intel 为轻量版）
+cd ../frontend && flutter build macos --release
+cd .. && ./packaging/macos/build_dmg.sh 0.1.0-beta1
 ```
 
 ---

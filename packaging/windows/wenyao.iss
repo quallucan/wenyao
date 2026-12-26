@@ -4,7 +4,7 @@
 ;   CUDA (CPU + CUDA 12.4):  ISCC.exe /DMyAppVersion=0.1.0-alpha3 /DMyAppEditionSuffix=-cuda "/DMyAppEditionLabel= (CUDA)" /DMyAppCompression=lzma2/fast /DMyAppSolidCompression=no /DSourceDir=... /DOutputDir=... wenyao.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0-alpha3"
+  #define MyAppVersion "0.1.0-beta1"
 #endif
 #ifndef MyAppEditionSuffix
   #define MyAppEditionSuffix ""
@@ -22,7 +22,7 @@
   #define SourceDir "..\..\dist\installer-stage"
 #endif
 #ifndef OutputDir
-  #define OutputDir "..\..\dist\release\0.1.0-alpha3"
+  #define OutputDir "..\..\dist\release\0.1.0-beta1"
 #endif
 
 #define MyAppName "文鳐"

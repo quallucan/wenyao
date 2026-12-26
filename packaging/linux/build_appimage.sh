@@ -5,7 +5,7 @@ set -euo pipefail
 # Usage: ./packaging/linux/build_appimage.sh [VERSION]
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-0.1.0-alpha3}"
+VERSION="${1:-0.1.0-beta1}"
 ARCH="x86_64"
 
 FLUTTER_BUNDLE="${FLUTTER_BUNDLE:-${ROOT}/frontend/build/linux/x64/release/bundle}"

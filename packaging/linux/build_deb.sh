@@ -5,7 +5,7 @@ set -euo pipefail
 # Usage: ./packaging/linux/build_deb.sh [VERSION] [standard|cuda|all]
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-0.1.0-alpha3}"
+VERSION="${1:-0.1.0-beta1}"
 EDITION="${2:-standard}"
 # Debian sorts ~alpha1 before final 0.1.0 cleanly.
 DEB_VERSION="${VERSION//-/\~}"
