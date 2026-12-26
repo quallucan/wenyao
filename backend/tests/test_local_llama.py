@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import struct
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -58,8 +59,36 @@ def test_metal_runtime(tmp_path, monkeypatch):
     paths = SimpleNamespace(config=tmp_path / "config.json", verify_resource=verify)
     binary, variant = hardware.find_runtime(paths)
     assert variant == "metal" and verified == {"tools/llama/" + f for f in files}
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
     env = hardware.process_options(binary)["env"]
+    assert env["TMPDIR"] == str(tmp_path)
     assert env["DYLD_LIBRARY_PATH"] == str(folder) and "LD_LIBRARY_PATH" not in env
+
+
+@pytest.mark.parametrize("device_timeout", [False, True])
+def test_probe_metal_runtime(tmp_path, monkeypatch, device_timeout):
+    binary = tmp_path / "llama-server"
+    monkeypatch.setattr(hardware, "find_runtime", lambda paths: (binary, "metal"))
+    calls = []
+
+    def run(command, *, timeout, **kwargs):
+        calls.append((command, timeout))
+        if command[1] == "--version":
+            output = b"version: 1.2.0-dev\n"
+        elif device_timeout:
+            raise subprocess.TimeoutExpired(command, timeout)
+        else:
+            output = b"MTL0: Apple Paravirtual device (4778 MiB, 4778 MiB free)\n"
+        return subprocess.CompletedProcess(command, 0, stdout=output)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    info = hardware.probe_runtime(None)
+    assert calls == [([str(binary), "--version"], 12), ([str(binary), "--list-devices"], 45)]
+    assert (info.binary, info.variant, info.version) == (binary, "metal", "1.2.0-dev")
+    if device_timeout:
+        assert info.devices == []
+    else:
+        assert [(d.device_id, d.backend) for d in info.devices] == [("MTL0", "metal")]
 
 
 @pytest.mark.parametrize(("arch", "cpu"), [("arm64", "aarch64"), ("amd64", "x86_64")])

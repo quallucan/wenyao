@@ -101,6 +101,7 @@ def process_options(binary: Path):
             "WINDIR",
             "TEMP",
             "TMP",
+            "TMPDIR",
             "HOME",
             "USERPROFILE",
             "APPDATA",
@@ -129,19 +130,24 @@ def probe_runtime(paths) -> RuntimeInfo:
     try:
         binary, variant = find_runtime(paths)
 
-        def run(flag):
+        def run(flag, *, timeout):
             result = subprocess.run(
                 [str(binary), flag],
                 **process_options(binary),
                 check=True,
-                timeout=12,
+                timeout=timeout,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
             )
             return result.stdout.decode("utf-8", errors="replace")
 
-        version = re.search(r"version:\s*([^\r\n]+)", run("--version"), re.IGNORECASE)
-        devices = parse_devices(run("--list-devices"))
-        return RuntimeInfo(binary, variant, version[1].strip() if version else None, devices)
+        version = re.search(r"version:\s*([^\r\n]+)", run("--version", timeout=12), re.IGNORECASE)
     except (OSError, ValueError, subprocess.SubprocessError):
         return RuntimeInfo(None, "missing", None, [])
+
+    # Cold Metal shader compilation can take tens of seconds on the first probe.
+    try:
+        devices = parse_devices(run("--list-devices", timeout=45))
+    except (OSError, subprocess.SubprocessError):
+        devices = []
+    return RuntimeInfo(binary, variant, version[1].strip() if version else None, devices)
