@@ -174,7 +174,22 @@ with tempfile.TemporaryDirectory() as home:
         assert h["status"] == "ready" and h["db"] == "ok" and h["typst_available"] is True
         assert si["platform"] == "macos"
         if arch == "arm64":
-            assert lr["runtime_available"] is True and lr["runtime_variant"] == "metal"
+            if not (lr["runtime_available"] is True and lr["runtime_variant"] == "metal"):
+                llama_dir = Path(exe).parent / "_internal/tools/llama"
+                llama_bin = llama_dir / "llama-server"
+                print("DEBUG tools/llama contents:", sorted(p.name for p in llama_dir.iterdir()) if llama_dir.is_dir() else "MISSING", flush=True)
+                for flag in ("--version", "--list-devices"):
+                    probe = subprocess.run(
+                        [str(llama_bin), flag],
+                        cwd=llama_dir,
+                        env={**os.environ, "DYLD_LIBRARY_PATH": str(llama_dir)},
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        errors="replace",
+                    )
+                    print(f"DEBUG llama-server {flag} rc={probe.returncode}:\n{probe.stdout}", flush=True)
+                raise AssertionError(f"Expected arm64 Metal runtime, got {lr}")
         else:
             assert lr["runtime_available"] is False and lr["runtime_variant"] == "missing"
     finally:
