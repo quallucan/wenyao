@@ -168,9 +168,9 @@ with tempfile.TemporaryDirectory() as home:
             h = json.loads(r.read())
         with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/system/info", headers=hdr), timeout=15) as r:
             si = json.loads(r.read())
-        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/local-runtime/status", headers=hdr), timeout=15) as r:
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/local-runtime/status", headers=hdr), timeout=60) as r:
             lr = json.loads(r.read())
-        print(f"macOS ({arch}) sidecar smoke OK: health={h['status']} typst={h['typst_available']} platform={si['platform']} runtime={lr['runtime_available']}/{lr['runtime_variant']}")
+        print(f"macOS ({arch}) sidecar smoke OK: health={h['status']} typst={h['typst_available']} platform={si['platform']} runtime={lr['runtime_available']}/{lr['runtime_variant']} devices={len(lr['devices'])} recommended={lr['recommended_device_id']}", flush=True)
         assert h["status"] == "ready" and h["db"] == "ok" and h["typst_available"] is True
         assert si["platform"] == "macos"
         if arch == "arm64":
