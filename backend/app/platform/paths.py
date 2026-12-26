@@ -62,9 +62,11 @@ def _resource_path(base: Path, sub: Path, *, quick: bool):
             if current == base:
                 break
             current = current.parent
+        root = base.absolute()
     else:
         path = path.resolve()
-    if not path.is_relative_to(base.absolute()):
+        root = base.resolve()
+    if not path.is_relative_to(root):
         raise ValueError("resource escapes installation")
     return path if path.is_file() else None
 

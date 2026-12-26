@@ -246,7 +246,6 @@ def _runtime_file(name, platform_name):
         } or (
             name.endswith(".dylib")
             and name.startswith(("libllama-common", "libmtmd", "libggml"))
-            and not name.startswith("libggml-rpc")
         )
     if platform_name == "win32":
         name = name.lower()

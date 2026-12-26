@@ -96,28 +96,36 @@ def test_mac_packaging(tmp_path, monkeypatch):
         "LICENSE",
         "libllama-server-impl.dylib",
         "libllama-common.1.dylib",
-        "libggml-metal.dylib",
+        "libggml.1.dylib",
+        "libggml-base.1.dylib",
+        "libggml-cpu.1.dylib",
+        "libggml-blas.1.dylib",
+        "libggml-metal.1.dylib",
+        "libggml-rpc.1.3.0.dylib",
         "libmtmd.1.dylib",
         "libllama.1.2.0.dylib",
     }
-    skip = {"libllama-cli-impl.dylib", "libggml-rpc.1.dylib", "libllama-quantize-impl.dylib"}
+    links = {
+        "libllama.dylib": "libllama.1.dylib",
+        "libllama.1.dylib": "libllama.1.2.0.dylib",
+        "libggml-rpc.dylib": "libggml-rpc.1.dylib",
+        "libggml-rpc.1.dylib": "libggml-rpc.1.3.0.dylib",
+    }
+    skip = {"llama-cli", "ggml-rpc-server", "libllama-cli-impl.dylib", "libllama-quantize-impl.dylib"}
     archive = tmp_path / "metal.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         for name in keep | skip:
             item = tarfile.TarInfo("bin/" + name)
             item.size = 1
             tar.addfile(item, io.BytesIO(b"x"))
-        for name, target in [
-            ("libllama.dylib", "libllama.1.dylib"),
-            ("libllama.1.dylib", "libllama.1.2.0.dylib"),
-        ]:
+        for name, target in links.items():
             item = tarfile.TarInfo(name)
             item.type, item.linkname = tarfile.SYMTYPE, target
             tar.addfile(item)
     monkeypatch.setattr(tools, "_llama_archive", lambda *args: archive)
     tools._provision_llama(tmp_path, "darwin", "metal")
     folder = tmp_path / "llama"
-    assert {p.name for p in folder.iterdir()} == keep | {"libllama.dylib", "libllama.1.dylib"}
+    assert {p.name for p in folder.iterdir()} == keep | links.keys()
     assert all(not p.is_symlink() and p.read_bytes() == b"x" for p in folder.iterdir())
     tools._provision_llama(tmp_path, "darwin", "none")
     assert not folder.exists()

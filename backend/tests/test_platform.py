@@ -19,12 +19,35 @@ from app.core.config import Config
 from app.core.errors import AppError, ErrorCode
 from app.platform.fonts import FontRegistry
 from app.platform.network import check_endpoint, normalize
-from app.platform.paths import PlatformPaths, xdg
+from app.platform.paths import PlatformPaths, _resource_path, xdg
 from app.platform.proxy import _gnome, _macos
 from app.platform.secrets import KeyringSecretStore
 from app.platform.supervisor import parse_args, read_token, validate_parent
 
 CLOUD = "https://api.deepseek.com/v1"
+
+
+def test_resource_path_through_symlinked_parent(tmp_path):
+    parent = tmp_path / "private" / "var"
+    install = parent / "install"
+    install.mkdir(parents=True)
+    resource = install / "tool"
+    resource.touch()
+    outside = parent / "outside"
+    outside.touch()
+    alias = tmp_path / "var"
+    try:
+        alias.symlink_to(parent, target_is_directory=True)
+        (install / "escape").symlink_to(outside)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink privilege unavailable")
+        raise
+
+    base = alias / "install"
+    assert _resource_path(base, Path("tool"), quick=False) == resource.resolve()
+    with pytest.raises(ValueError, match="resource escapes installation"):
+        _resource_path(base, Path("escape"), quick=False)
 
 
 def dns(*answers):
