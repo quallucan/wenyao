@@ -62,7 +62,12 @@ FONT_DOWNLOADS = {
         "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da",
     ),
     "NewCMMath-Regular.otf": (
-        "https://mirrors.ctan.org/fonts/newcomputermodern/otf/NewCMMath-Regular.otf",
+        (
+            "https://mirrors.mit.edu/CTAN/fonts/newcomputermodern/otf/NewCMMath-Regular.otf",
+            "https://ctan.math.illinois.edu/fonts/newcomputermodern/otf/NewCMMath-Regular.otf",
+            "https://ftp.fau.de/ctan/fonts/newcomputermodern/otf/NewCMMath-Regular.otf",
+            "https://mirrors.ctan.org/fonts/newcomputermodern/otf/NewCMMath-Regular.otf",
+        ),
         "d66ac1cc91c55c24d3636ae2df1238076debdff51841f9893fc5419cc2df3df7",
     ),
     "JetBrainsMono-Regular.ttf": (
@@ -81,6 +86,17 @@ def get(url: str, digest: str | None = None) -> bytes:
     return data
 
 
+def get_any(urls: str | tuple[str, ...], digest: str) -> bytes:
+    if isinstance(urls, str):
+        return get(urls, digest)
+    for url in urls[:-1]:
+        try:
+            return get(url, digest)
+        except (subprocess.CalledProcessError, ValueError):
+            continue
+    return get(urls[-1], digest)
+
+
 def _provision_fonts(fonts: Path) -> None:
     windows = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
     texlive_math = (
@@ -97,7 +113,7 @@ def _provision_fonts(fonts: Path) -> None:
         ],
         "JetBrainsMono-Regular.ttf": [],
     }
-    for name, (url, digest) in FONT_DOWNLOADS.items():
+    for name, (urls, digest) in FONT_DOWNLOADS.items():
         target = fonts / name
         if target.is_file() and target.stat().st_size > 0:
             continue
@@ -108,7 +124,7 @@ def _provision_fonts(fonts: Path) -> None:
                 copied = True
                 break
         if not copied:
-            target.write_bytes(get(url, digest))
+            target.write_bytes(get_any(urls, digest))
 
 
 def _provision_mitex(package: Path) -> None:

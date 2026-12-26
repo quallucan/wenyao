@@ -247,6 +247,34 @@ def test_portable_reuses_existing_acls(tmp_path, monkeypatch):
     assert PlatformPaths().db == paths.db
 
 
+def test_font_mirror_fallback(tmp_path, monkeypatch):
+    packaging = ROOT / "backend/packaging"
+    monkeypatch.syspath_prepend(str(packaging))
+    tools = runpy.run_path(str(packaging / "fetch_export_tools.py"))
+    downloads = tools["FONT_DOWNLOADS"]
+    urls, digest = downloads["NewCMMath-Regular.otf"]
+    assert digest == "d66ac1cc91c55c24d3636ae2df1238076debdff51841f9893fc5419cc2df3df7"
+    # A synthetic filename avoids picking up locally installed fonts.
+    downloads.clear()
+    downloads["fixture.otf"] = (urls, hashlib.sha256(b"font").hexdigest())
+    calls = []
+
+    def curl(cmd):
+        calls.append(cmd[-1])
+        if cmd[-1] == urls[0]:
+            raise subprocess.CalledProcessError(60, cmd)
+        return b"font"
+
+    monkeypatch.setattr(subprocess, "check_output", curl)
+    tools["_provision_fonts"](tmp_path)
+    assert calls == list(urls[:2])
+    assert (tmp_path / "fixture.otf").read_bytes() == b"font"
+    calls.clear()
+    with pytest.raises(ValueError, match="checksum mismatch") as exc:
+        tools["get_any"](urls, digest)
+    assert calls == list(urls) and urls[-1] in str(exc.value)
+
+
 def test_packaged_resources(paths, tmp_path, monkeypatch):
     root = tmp_path / "frozen"
     (root / "assets").mkdir(parents=True)
