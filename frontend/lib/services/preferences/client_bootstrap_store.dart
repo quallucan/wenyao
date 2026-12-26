@@ -12,20 +12,23 @@ enum TextNewlineShortcut {
     TextNewlineShortcut.ctrlOrShiftEnter => 'ctrl_shift_enter',
   };
 
+  static String get _primaryModifierLabel => Platform.isMacOS ? '⌘' : 'Ctrl';
+
   String get displayLabel => switch (this) {
     TextNewlineShortcut.enter => 'Enter',
-    TextNewlineShortcut.ctrlOrShiftEnter => 'Ctrl/Shift+Enter',
+    TextNewlineShortcut.ctrlOrShiftEnter =>
+      '$_primaryModifierLabel/Shift+Enter',
   };
 
   String get submitShortcutLabel => switch (this) {
-    TextNewlineShortcut.enter => 'Ctrl/Shift+Enter',
+    TextNewlineShortcut.enter => '$_primaryModifierLabel/Shift+Enter',
     TextNewlineShortcut.ctrlOrShiftEnter => 'Enter',
   };
 
   static TextNewlineShortcut fromWire(Object? value) =>
       value == 'ctrl_shift_enter'
-          ? TextNewlineShortcut.ctrlOrShiftEnter
-          : TextNewlineShortcut.enter;
+      ? TextNewlineShortcut.ctrlOrShiftEnter
+      : TextNewlineShortcut.enter;
 }
 
 final class ClientBootstrap {

@@ -414,6 +414,64 @@ void main() {
     },
   );
 
+  test('macOS sidecar resolver prefers the app bundle Resources directory', () {
+    final temp = Directory.systemTemp.createTempSync('sidecar-macos-bundle-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final contents = p.join(temp.path, 'Wenyao.app', 'Contents');
+    final appExecutable = p.join(contents, 'MacOS', 'Wenyao');
+    final bundled = File(
+      p.join(contents, 'Resources', 'backend', 'ai-translator-backend'),
+    )..createSync(recursive: true);
+    final resolved = SidecarBinaryResolver.resolve(
+      environment: const {},
+      resolvedExecutable: appExecutable,
+      isMacOS: true,
+    );
+    expect(resolved.executable, bundled.path);
+  });
+
+  test('macOS sidecar resolver falls back beside the app executable', () {
+    final temp = Directory.systemTemp.createTempSync('sidecar-macos-dev-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final contents = p.join(temp.path, 'Wenyao.app', 'Contents');
+    final appExecutable = p.join(contents, 'MacOS', 'Wenyao');
+    final fallback = File(
+      p.join(contents, 'MacOS', 'backend', 'ai-translator-backend'),
+    )..createSync(recursive: true);
+    final resolved = SidecarBinaryResolver.resolve(
+      environment: const {},
+      resolvedExecutable: appExecutable,
+      isWindows: false,
+      isMacOS: true,
+    );
+    expect(resolved.executable, fallback.path);
+  });
+
+  test('macOS missing-sidecar diagnostic names the bundle Resources path', () {
+    final temp = Directory.systemTemp.createTempSync('sidecar-macos-missing-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    expect(
+      () => SidecarBinaryResolver.resolve(
+        environment: const {},
+        resolvedExecutable: p.join(
+          temp.path,
+          'Wenyao.app',
+          'Contents',
+          'MacOS',
+          'Wenyao',
+        ),
+        isMacOS: true,
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('Contents/Resources/backend'),
+        ),
+      ),
+    );
+  });
+
   test(
     'sidecar resolver fails fast with a Chinese missing-binary diagnostic',
     () {

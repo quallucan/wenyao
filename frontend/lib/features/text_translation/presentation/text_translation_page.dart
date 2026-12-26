@@ -9,6 +9,7 @@ import 'package:ai_translator/features/glossary/presentation/glossary_picker.dar
 import 'package:ai_translator/features/text_translation/application/text_translate_controller.dart';
 import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,18 +44,23 @@ final class _TextTranslationPageState
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
     if (!isEnter) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isAltPressed || keyboard.isMetaPressed) {
+    final macos = defaultTargetPlatform == TargetPlatform.macOS;
+    if (keyboard.isAltPressed ||
+        (macos ? keyboard.isControlPressed : keyboard.isMetaPressed)) {
       return KeyEventResult.ignored;
     }
     final composing = _input.value.composing;
     if (composing.isValid && !composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
-    final hasCtrlOrShift = keyboard.isControlPressed || keyboard.isShiftPressed;
-    final newlineShortcut =
-        ref.read(sessionControllerProvider).textNewlineShortcut;
+    final hasPrimaryOrShift =
+        (macos ? keyboard.isMetaPressed : keyboard.isControlPressed) ||
+        keyboard.isShiftPressed;
+    final newlineShortcut = ref
+        .read(sessionControllerProvider)
+        .textNewlineShortcut;
     if (newlineShortcut == TextNewlineShortcut.enter) {
-      if (hasCtrlOrShift) {
+      if (hasPrimaryOrShift) {
         if (event is KeyDownEvent) {
           _submitFromShortcut();
         }
@@ -62,7 +68,7 @@ final class _TextTranslationPageState
       }
       return KeyEventResult.ignored;
     }
-    if (hasCtrlOrShift) {
+    if (hasPrimaryOrShift) {
       _insertNewline();
       return KeyEventResult.handled;
     }
@@ -142,6 +148,7 @@ final class _TextTranslationPageState
     _input.clear();
     ref.read(textTranslateControllerProvider.notifier).clear();
   }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(textTranslateControllerProvider);

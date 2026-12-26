@@ -1,5 +1,6 @@
 import 'package:ai_translator/core/theme/color_tokens.dart';
 import 'package:ai_translator/core/theme/density_tokens.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
@@ -13,6 +14,11 @@ abstract final class AppTheme {
     'Arial',
   ];
   static const linuxUiFonts = <String>['Noto Sans CJK SC', 'DejaVu Sans'];
+  static const macosUiFonts = <String>[
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Helvetica Neue',
+  ];
   static const readingFonts = <String>[
     'Noto Serif SC',
     'Noto Serif CJK SC',
@@ -75,10 +81,15 @@ abstract final class AppTheme {
     AppDensity density,
   ) {
     assert(scalePercent >= 85 && scalePercent <= 150);
+    final uiFonts = switch (defaultTargetPlatform) {
+      TargetPlatform.macOS => macosUiFonts,
+      TargetPlatform.linux => linuxUiFonts,
+      _ => windowsUiFonts,
+    };
     final base = ThemeData(
       brightness: brightness,
       useMaterial3: true,
-      fontFamilyFallback: windowsUiFonts,
+      fontFamilyFallback: uiFonts,
     );
     TextStyle? scale(TextStyle? value) =>
         value?.copyWith(fontSize: (value.fontSize ?? 14) * scalePercent / 100);
@@ -115,7 +126,7 @@ abstract final class AppTheme {
             height: 18 / 12,
           ),
         )
-        .apply(fontFamilyFallback: windowsUiFonts);
+        .apply(fontFamilyFallback: uiFonts);
     final scheme = ColorScheme(
       brightness: brightness,
       primary: tokens.accentPrimary,

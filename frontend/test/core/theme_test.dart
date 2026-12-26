@@ -1,6 +1,7 @@
 import 'package:ai_translator/core/theme/app_theme.dart';
 import 'package:ai_translator/core/theme/color_tokens.dart';
 import 'package:ai_translator/core/theme/density_tokens.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,6 +17,17 @@ void main() {
     expect(DensityTokens.compact.cardPadding, 14);
     expect(DensityTokens.compact.controlHeight, 32);
     expect(DensityTokens.compact.listItemMinHeight, 38);
+  });
+
+  test('macOS theme uses native CJK UI font fallbacks', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final theme = AppTheme.light();
+    expect(
+      theme.textTheme.bodyMedium?.fontFamilyFallback,
+      AppTheme.macosUiFonts,
+    );
+    expect(AppTheme.macosUiFonts, contains('PingFang SC'));
   });
 
   test('theme applies scale, density, fonts and ThemeMode', () {

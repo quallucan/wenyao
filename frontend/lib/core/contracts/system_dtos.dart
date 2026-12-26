@@ -117,8 +117,8 @@ final class Info extends JsonDto {
       pdfParsersPresent: json.containsKey('pdf_parsers'),
     );
     if (!{'sidecar', 'remote'}.contains(info.mode) ||
-        !{'windows', 'linux'}.contains(info.platform) ||
-        info.arch != 'x64') {
+        !{'windows', 'linux', 'macos'}.contains(info.platform) ||
+        !{'x64', 'arm64'}.contains(info.arch)) {
       throw const FormatException('Invalid Info');
     }
     return info;

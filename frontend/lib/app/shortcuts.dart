@@ -2,6 +2,7 @@ import 'package:ai_translator/app/actions.dart';
 import 'package:ai_translator/features/settings/application/settings_controllers.dart';
 import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,27 +27,33 @@ final class AppShortcuts extends ConsumerWidget {
         ? 'settings'
         : 'dictionary';
     void invoke(String name) => actions.invoke(name);
-    final allowCtrlEnterSubmit =
-        actions.scope != 'text' ||
-        newlineShortcut == TextNewlineShortcut.enter;
+    final macos = defaultTargetPlatform == TargetPlatform.macOS;
+    SingleActivator primaryShortcut(
+      LogicalKeyboardKey key, {
+      bool shift = false,
+      bool alt = false,
+    }) => SingleActivator(
+      key,
+      control: !macos,
+      meta: macos,
+      shift: shift,
+      alt: alt,
+    );
+    final allowPrimaryEnterSubmit =
+        actions.scope != 'text' || newlineShortcut == TextNewlineShortcut.enter;
     final allowShiftEnterSubmit =
-        actions.scope == 'text' &&
-        newlineShortcut == TextNewlineShortcut.enter;
+        actions.scope == 'text' && newlineShortcut == TextNewlineShortcut.enter;
     final bindings = <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
+      primaryShortcut(LogicalKeyboardKey.digit1): () =>
           context.go('/dictionary'),
-      const SingleActivator(LogicalKeyboardKey.digit2, control: true): () =>
-          context.go('/text'),
-      const SingleActivator(LogicalKeyboardKey.digit3, control: true): () =>
+      primaryShortcut(LogicalKeyboardKey.digit2): () => context.go('/text'),
+      primaryShortcut(LogicalKeyboardKey.digit3): () =>
           context.go('/documents'),
-      const SingleActivator(LogicalKeyboardKey.digit4, control: true): () =>
-          context.go('/settings'),
-      const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
-          context.go('/settings'),
-      const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
-          invoke(AppActions.focus),
-      if (allowCtrlEnterSubmit)
-        const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
+      primaryShortcut(LogicalKeyboardKey.digit4): () => context.go('/settings'),
+      primaryShortcut(LogicalKeyboardKey.comma): () => context.go('/settings'),
+      primaryShortcut(LogicalKeyboardKey.keyK): () => invoke(AppActions.focus),
+      if (allowPrimaryEnterSubmit)
+        primaryShortcut(LogicalKeyboardKey.enter): () =>
             invoke(AppActions.submit),
       if (allowShiftEnterSubmit)
         const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
@@ -56,30 +63,16 @@ final class AppShortcuts extends ConsumerWidget {
             Navigator.of(context).canPop())
           Navigator.of(context).pop();
       },
-      const SingleActivator(LogicalKeyboardKey.keyL, control: true): () =>
+      primaryShortcut(LogicalKeyboardKey.keyL): () =>
           invoke(AppActions.language),
-      const SingleActivator(
-        LogicalKeyboardKey.keyC,
-        control: true,
-        shift: true,
-      ): () =>
+      primaryShortcut(LogicalKeyboardKey.keyC, shift: true): () =>
           invoke(AppActions.copyBody),
-      const SingleActivator(
-        LogicalKeyboardKey.keyC,
-        control: true,
-        alt: true,
-      ): () =>
+      primaryShortcut(LogicalKeyboardKey.keyC, alt: true): () =>
           invoke(AppActions.copyFull),
-      const SingleActivator(
-        LogicalKeyboardKey.keyT,
-        control: true,
-        shift: true,
-      ): () =>
+      primaryShortcut(LogicalKeyboardKey.keyT, shift: true): () =>
           ref.read(settingsControllerProvider.notifier).cycleTheme(),
-      const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
-          invoke(AppActions.drawer),
-      const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
-          invoke(AppActions.save),
+      primaryShortcut(LogicalKeyboardKey.keyB): () => invoke(AppActions.drawer),
+      primaryShortcut(LogicalKeyboardKey.keyS): () => invoke(AppActions.save),
       const SingleActivator(LogicalKeyboardKey.f2): () =>
           invoke(AppActions.rename),
     };
