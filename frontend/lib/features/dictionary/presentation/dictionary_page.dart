@@ -8,6 +8,7 @@ import 'package:ai_translator/features/dictionary/application/dictionary_control
 import 'package:ai_translator/features/dictionary/domain/dictionary_stream_parser.dart';
 import 'package:ai_translator/features/dictionary/presentation/dictionary_cards.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -133,7 +134,11 @@ final class _DictionaryPageState extends ConsumerState<DictionaryPage> {
                         ? ref.read(dictionaryControllerProvider.notifier).cancel
                         : _submit,
                     icon: Icon(state.active ? Icons.close : Icons.search),
-                    label: Text(state.active ? '取消' : '查询 Ctrl+Enter'),
+                    label: Text(
+                      state.active
+                          ? '取消'
+                          : '查询 ${defaultTargetPlatform == TargetPlatform.macOS ? '⌘' : 'Ctrl'}+Enter',
+                    ),
                   ),
                 ],
               ),

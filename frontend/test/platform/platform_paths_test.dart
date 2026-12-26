@@ -82,6 +82,31 @@ void main() {
     );
   });
 
+  test('standard macOS paths match the backend Library layout', () {
+    final paths = PlatformPaths.fromEnvironment(
+      environment: const {},
+      isMacOS: true,
+      homeDirectory: '/Users/alice',
+      resolvedExecutable: p.join(
+        temp.path,
+        'Wenyao.app',
+        'Contents',
+        'MacOS',
+        'Wenyao',
+      ),
+    );
+    final library = p.join('/Users/alice', 'Library');
+    final config = p.join(library, 'Application Support', 'AITranslator');
+    expect(paths.configDirectory, config);
+    expect(paths.dataDirectory, p.join(config, 'data'));
+    expect(paths.clientBootstrapFile, p.join(config, 'client.json'));
+    expect(
+      paths.cacheDirectory,
+      p.join(library, 'Caches', 'AITranslator', 'workspace'),
+    );
+    expect(paths.logDirectory, p.join(library, 'Logs', 'AITranslator'));
+  });
+
   test('standard Linux XDG paths remain unchanged', () {
     final home = p.join(temp.path, 'home');
     final config = p.join(temp.path, 'config');

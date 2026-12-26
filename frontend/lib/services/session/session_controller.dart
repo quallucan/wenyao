@@ -125,6 +125,8 @@ final class SessionDependencies {
       bootstrapStore: ClientBootstrapStore(File(paths.clientBootstrapFile)),
       secretStore: Platform.isWindows
           ? const WindowsClientSecretStore()
+          : Platform.isMacOS
+          ? const MacOsClientSecretStore()
           : const LinuxClientSecretStore(),
       supervisorFactory: (executable, arguments) => SidecarSupervisor(
         backend: Platform.isWindows
@@ -531,22 +533,45 @@ abstract final class SidecarBinaryResolver {
   static SidecarBinary resolve({
     Map<String, String>? environment,
     String? resolvedExecutable,
+    bool? isWindows,
+    bool? isMacOS,
   }) {
     final env = environment ?? Platform.environment;
-    final executable =
-        env['AI_TRANSLATOR_BACKEND_EXE'] ??
-        p.join(
-          File(resolvedExecutable ?? Platform.resolvedExecutable).parent.path,
-          'backend',
-          Platform.isWindows
-              ? 'ai-translator-backend.exe'
-              : 'ai-translator-backend',
-        );
+    final windows = isWindows ?? (isMacOS == true ? false : Platform.isWindows);
+    final macos = !windows && (isMacOS ?? Platform.isMacOS);
+    final override = env['AI_TRANSLATOR_BACKEND_EXE'];
+    late final String executable;
+    if (override != null) {
+      executable = override;
+    } else {
+      final executableDirectory = File(
+        resolvedExecutable ?? Platform.resolvedExecutable,
+      ).parent.path;
+      final binaryName = windows
+          ? 'ai-translator-backend.exe'
+          : 'ai-translator-backend';
+      final bundled = macos
+          ? p.normalize(
+              p.join(
+                executableDirectory,
+                '..',
+                'Resources',
+                'backend',
+                binaryName,
+              ),
+            )
+          : null;
+      executable = bundled != null && File(bundled).existsSync()
+          ? bundled
+          : p.join(executableDirectory, 'backend', binaryName);
+    }
     if (!File(executable).existsSync()) {
+      final location = macos
+          ? 'Contents/Resources/backend 或应用目录的 backend 子目录中'
+          : '应用目录的 backend 子目录中';
       throw StateError(
         '未找到本地 Sidecar 后端可执行文件：${p.basename(executable)}。'
-        '请确认它位于应用目录的 backend 子目录中，或设置有效的 '
-        'AI_TRANSLATOR_BACKEND_EXE。',
+        '请确认它位于$location，或设置有效的 AI_TRANSLATOR_BACKEND_EXE。',
       );
     }
     return SidecarBinary(

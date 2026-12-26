@@ -24,7 +24,7 @@ String adapterDisplayLabel(AdapterType adapter) => switch (adapter) {
 
 String localDeviceModeDisplayLabel(LocalDeviceMode mode) => switch (mode) {
   LocalDeviceMode.auto => '自动（优先独立 GPU，显存不足自动回退 CPU）',
-  LocalDeviceMode.gpu => 'GPU 加速（CUDA / Vulkan）',
+  LocalDeviceMode.gpu => 'GPU 加速（CUDA / Vulkan / Metal）',
   LocalDeviceMode.cpu => '纯 CPU 运行',
 };
 
@@ -1661,7 +1661,7 @@ final class _ProviderEditDialogState extends ConsumerState<ProviderEditDialog> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              runtime?.errorMessage ?? '内置 llama.cpp 运行时当前不可用，保存后可在安装运行时加载。',
+              runtime?.errorMessage ?? '当前版本未内置 llama.cpp 本地推理运行时（轻量便携版 / macOS Intel 版不含内置引擎）；如需内置本地模型请使用安装版或 macOS Apple Silicon 版，也可通过 Ollama / llama.cpp 外部服务接入。',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),

@@ -18,11 +18,13 @@ final class PlatformPaths {
   factory PlatformPaths.fromEnvironment({
     Map<String, String>? environment,
     bool? isWindows,
+    bool? isMacOS,
     String? homeDirectory,
     String? resolvedExecutable,
   }) {
     final env = environment ?? Platform.environment;
-    final windows = isWindows ?? Platform.isWindows;
+    final windows = isWindows ?? (isMacOS == true ? false : Platform.isWindows);
+    final macos = !windows && (isMacOS ?? Platform.isMacOS);
     final home =
         homeDirectory ??
         env['HOME'] ??
@@ -50,6 +52,16 @@ final class PlatformPaths {
         dataDirectory: p.join(config, 'data'),
         cacheDirectory: p.join(cache, 'workspace'),
         logDirectory: p.join(cache, 'logs'),
+      );
+    }
+    if (macos) {
+      final library = p.join(home, 'Library');
+      final config = p.join(library, 'Application Support', 'AITranslator');
+      return PlatformPaths(
+        configDirectory: config,
+        dataDirectory: p.join(config, 'data'),
+        cacheDirectory: p.join(library, 'Caches', 'AITranslator', 'workspace'),
+        logDirectory: p.join(library, 'Logs', 'AITranslator'),
       );
     }
     String xdg(String key, String fallback) {

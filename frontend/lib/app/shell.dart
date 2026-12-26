@@ -193,7 +193,7 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
                                       ),
                                       Text(
                                         session.health?.appVersion ??
-                                            '0.1.0-alpha3',
+                                            '0.1.0-beta1',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: Theme.of(context)
@@ -207,7 +207,7 @@ final class _AppShellState extends ConsumerState<AppShell> with WindowListener {
                             )
                           : Tooltip(
                               message:
-                                  '文鳐 ${session.health?.appVersion ?? '0.1.0-alpha3'}',
+                                  '文鳐 ${session.health?.appVersion ?? '0.1.0-beta1'}',
                               child: Image.asset(
                                 'assets/icons/app_icon.png',
                                 width: 36,
@@ -519,7 +519,7 @@ final class _TopStatusBarState extends ConsumerState<TopStatusBar> {
                   builder: (dialogContext) => AlertDialog(
                     title: Text('文鳐 · 后端诊断（$healthLabel）'),
                     content: SelectableText(
-                      '版本 ${session.health?.appVersion ?? '0.1.0-alpha3'}\n'
+                      '版本 ${session.health?.appVersion ?? '0.1.0-beta1'}\n'
                       'API ${session.health?.apiVersion ?? '-'}\n'
                       'DB ${session.health?.db ?? '-'}\nTypst ${session.health?.typstAvailable ?? false}\n'
                       '信任域 ${session.trustDomainKey}',

@@ -15,7 +15,7 @@ export 'package:ai_translator/app/app.dart' show AiTranslatorApp;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final desktop = Platform.isWindows || Platform.isLinux;
+  final desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
   final container = ProviderContainer(
     overrides: [desktopIntegrationEnabledProvider.overrideWithValue(desktop)],
   );

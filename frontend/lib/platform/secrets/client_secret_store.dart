@@ -95,6 +95,128 @@ final class WindowsClientSecretStore implements ClientSecretStore {
   }
 }
 
+typedef MacOsSecurityRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments, {
+  String? stdin,
+});
+
+Future<ProcessResult> _defaultMacOsSecurityRunner(
+  String executable,
+  List<String> arguments, {
+  String? stdin,
+}) async {
+  if (stdin == null) {
+    return Process.run(
+      executable,
+      arguments,
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+  }
+  final process = await Process.start(executable, arguments, runInShell: false);
+  final stdout = utf8.decoder.bind(process.stdout).join();
+  final stderr = utf8.decoder.bind(process.stderr).join();
+  process.stdin.write(stdin);
+  await process.stdin.flush();
+  await process.stdin.close();
+  final exitCode = await process.exitCode;
+  return ProcessResult(process.pid, exitCode, await stdout, await stderr);
+}
+
+/// macOS Keychain adapter. Writes contain only hex-encoded UTF-8 secrets and
+/// are sent to `security -i` over stdin, never through process arguments.
+final class MacOsClientSecretStore implements ClientSecretStore {
+  const MacOsClientSecretStore({
+    this.executable = '/usr/bin/security',
+    MacOsSecurityRunner? processRunner,
+    bool? isMacOS,
+  }) : _processRunner = processRunner,
+       _isMacOS = isMacOS;
+
+  final String executable;
+  final MacOsSecurityRunner? _processRunner;
+  final bool? _isMacOS;
+  static const _service = 'AITranslator';
+
+  static String _account(String reference) {
+    if (reference.isEmpty || reference.contains(RegExp(r'[\r\n\x00]'))) {
+      throw ArgumentError.value(reference, 'credentialReference');
+    }
+    return reference;
+  }
+
+  static String _quoteCommandArgument(String value) =>
+      '"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"';
+
+  Future<ProcessResult> _run(List<String> arguments, {String? stdin}) {
+    _requireMacOS();
+    final runner = _processRunner ?? _defaultMacOsSecurityRunner;
+    return runner(executable, arguments, stdin: stdin);
+  }
+
+  @override
+  Future<String?> read(String credentialReference) async {
+    final account = _account(credentialReference);
+    final result = await _run([
+      'find-generic-password',
+      '-s',
+      _service,
+      '-a',
+      account,
+      '-w',
+    ]);
+    if (result.exitCode == 0) {
+      final value = (result.stdout as String).trim();
+      return value.isEmpty ? null : value;
+    }
+    if (result.exitCode == 44) return null;
+    throw StateError('macOS Keychain read failed (exit ${result.exitCode})');
+  }
+
+  @override
+  Future<void> write(String credentialReference, String secret) async {
+    final account = _account(credentialReference);
+    if (secret.isEmpty || secret.length > 4096) {
+      throw ArgumentError('Invalid secret length');
+    }
+    final hexSecret = utf8
+        .encode(secret)
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final command =
+        'add-generic-password -U -s $_service '
+        '-a ${_quoteCommandArgument(account)} -X $hexSecret\n';
+    final result = await _run(['-i'], stdin: command);
+    if (result.exitCode != 0) {
+      throw StateError('macOS Keychain write failed (exit ${result.exitCode})');
+    }
+  }
+
+  @override
+  Future<void> delete(String credentialReference) async {
+    final account = _account(credentialReference);
+    final result = await _run([
+      'delete-generic-password',
+      '-s',
+      _service,
+      '-a',
+      account,
+    ]);
+    if (result.exitCode != 0 && result.exitCode != 44) {
+      throw StateError(
+        'macOS Keychain delete failed (exit ${result.exitCode})',
+      );
+    }
+  }
+
+  void _requireMacOS() {
+    if (!(_isMacOS ?? Platform.isMacOS)) {
+      throw UnsupportedError('macOS Keychain is only available on macOS');
+    }
+  }
+}
+
 /// Linux Secret Service adapter via libsecret's `secret-tool` CLI.
 /// Secrets are transferred strictly over stdin; no plaintext fallback exists.
 final class LinuxClientSecretStore implements ClientSecretStore {
@@ -175,9 +297,7 @@ final class LinuxClientSecretStore implements ClientSecretStore {
 
   static void _requireLinux() {
     if (!Platform.isLinux) {
-      throw UnsupportedError(
-        'Linux Secret Service is only available on Linux',
-      );
+      throw UnsupportedError('Linux Secret Service is only available on Linux');
     }
   }
 }

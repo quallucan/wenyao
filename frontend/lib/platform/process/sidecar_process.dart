@@ -110,8 +110,8 @@ final class WindowsSidecarProcessBackend implements SidecarProcessBackend {
   }
 }
 
-/// V2 process-group boundary. The Linux native launcher will set PDEATHSIG
-/// before exec; stdin EOF remains the shared second safeguard.
+/// POSIX process boundary shared by Linux and macOS. The Linux native launcher
+/// will set PDEATHSIG before exec; stdin EOF remains the second safeguard.
 final class LinuxSidecarProcessBackend implements SidecarProcessBackend {
   @override
   Future<SidecarProcess> start(

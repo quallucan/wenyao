@@ -62,7 +62,7 @@ final class _StartupView extends StatelessWidget {
             const SizedBox(height: 12),
             Text('文鳐', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 4),
-            Text('0.1.0-alpha3', style: Theme.of(context).textTheme.bodySmall),
+            Text('0.1.0-beta1', style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 20),
             const CircularProgressIndicator(),
           ],
