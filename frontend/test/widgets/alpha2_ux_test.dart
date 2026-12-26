@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
 import 'package:ai_translator/core/network/request_context.dart';
@@ -8,6 +10,7 @@ import 'package:ai_translator/features/text_translation/presentation/text_transl
 import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
 import 'package:ai_translator/services/session/session_controller.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Route;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +20,15 @@ import 'package:mocktail/mocktail.dart';
 import '../helpers/test_app.dart';
 
 class _MockApiClient extends Mock implements ApiClient {}
+
+bool get _isMacOS =>
+    Platform.isMacOS || defaultTargetPlatform == TargetPlatform.macOS;
+
+String get _primaryShortcutLabel =>
+    _isMacOS ? '⌘/Shift+Enter' : 'Ctrl/Shift+Enter';
+
+LogicalKeyboardKey get _primaryModifierKey =>
+    _isMacOS ? LogicalKeyboardKey.metaLeft : LogicalKeyboardKey.controlLeft;
 
 HistoryItem _historyItem({
   String id = '00000000-0000-4000-8000-000000000901',
@@ -320,17 +332,17 @@ void main() {
         lessThan(tester.getTopLeft(shortcutDropdown).dx),
       );
       expect(
-        find.text('当前：Enter 换行，Ctrl/Shift+Enter 开始翻译'),
+        find.text('当前：Enter 换行，$_primaryShortcutLabel 开始翻译'),
         findsOneWidget,
       );
 
-      // Switch newline shortcut to Ctrl/Shift+Enter.
+      // Switch newline shortcut to the primary modifier/Shift+Enter.
       await tester.tap(shortcutDropdown);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ctrl/Shift+Enter').last);
+      await tester.tap(find.text(_primaryShortcutLabel).last);
       await tester.pumpAndSettle();
       expect(
-        find.text('当前：Ctrl/Shift+Enter 换行，Enter 开始翻译'),
+        find.text('当前：$_primaryShortcutLabel 换行，Enter 开始翻译'),
         findsOneWidget,
       );
     },
@@ -393,7 +405,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('翻译 Ctrl/Shift+Enter'), findsOneWidget);
+      expect(find.text('翻译 $_primaryShortcutLabel'), findsOneWidget);
 
       // Live-switch mode: Ctrl/Shift+Enter inserts newline, Enter submits.
       container
@@ -420,15 +432,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(submitCalls, 1);
 
-      // Switch back to Enter-for-newline and verify Ctrl+Enter submits.
+      // Switch back to Enter-for-newline and verify primary modifier+Enter submits.
       container
           .read(sessionControllerProvider.notifier)
           .setTextNewlineShortcut(TextNewlineShortcut.enter);
       await tester.pumpAndSettle();
-      expect(find.text('翻译 Ctrl/Shift+Enter'), findsOneWidget);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      expect(find.text('翻译 $_primaryShortcutLabel'), findsOneWidget);
+      await tester.sendKeyDownEvent(_primaryModifierKey);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyUpEvent(_primaryModifierKey);
       await tester.pumpAndSettle();
       expect(submitCalls, 2);
     },
