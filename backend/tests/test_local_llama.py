@@ -328,15 +328,22 @@ def processes(monkeypatch):
 
     monkeypatch.setattr(runtime_manager, "job_object", bind)
     monkeypatch.setattr(runtime_manager.asyncio, "create_subprocess_exec", spawn)
-    if os.name != "nt":
-        monkeypatch.setattr(
-            runtime_manager.os, "killpg", lambda pid, sig: children[pid - 1000].kill()
-        )
+    if hasattr(os, "killpg"):
+
+        def killpg(pid, sig):
+            for child in children:
+                if child.pid == pid and not child.stopped:
+                    child.kill()
+                    return
+            raise ProcessLookupError(pid)
+
+        monkeypatch.setattr(os, "killpg", killpg)
     monkeypatch.setattr(RuntimeManager, "_wait_ready", ready)
     return children
 
 
-def test_scan_directory(client, processes, tmp_path):
+# Set up processes before client so killpg stays mocked through lifespan shutdown.
+def test_scan_directory(processes, client, tmp_path):
     for directory in ("a", "b", ".cache"):
         (tmp_path / directory).mkdir()
         _gguf(tmp_path / directory / "model.GGUF")
@@ -365,7 +372,7 @@ def test_scan_directory(client, processes, tmp_path):
     )
 
 
-def test_scan_directory_links(client, processes, tmp_path):
+def test_scan_directory_links(processes, client, tmp_path):
     target = tmp_path / "target"
     target.mkdir()
     _gguf(target / "alpha.gguf")
@@ -412,7 +419,7 @@ def folder_provider(provider, tmp_path):
     return provider
 
 
-def test_directory_discovery(client, folder_provider, processes):
+def test_directory_discovery(processes, client, folder_provider):
     root = Path(folder_provider["local_engine"]["model_path"])
     uid = client.post(PROVIDERS, json=folder_provider).json()["provider_id"]
     url = f"{PROVIDERS}/{uid}/models"
@@ -431,7 +438,7 @@ def test_directory_discovery(client, folder_provider, processes):
     assert not processes and client.app.state.container.local_runtime._info is None
 
 
-def test_directory_switch(client, folder_provider, processes):
+def test_directory_switch(processes, client, folder_provider):
     root = Path(folder_provider["local_engine"]["model_path"])
     uid = client.post(PROVIDERS, json=folder_provider).json()["provider_id"]
 
@@ -448,7 +455,7 @@ def test_directory_switch(client, folder_provider, processes):
     assert len(processes) == 2 and processes[0].stopped and not processes[1].stopped
 
 
-def test_local_runtime_routes_and_provider_retirement(client, processes, provider):
+def test_local_runtime_routes_and_provider_retirement(processes, client, provider):
     status = client.get(LOCAL + "/status").json()
     assert status["runtime_available"] and status["status"] == "unloaded"
     assert status["recommended_device_id"] == "Vulkan1"
@@ -477,7 +484,7 @@ def test_local_runtime_routes_and_provider_retirement(client, processes, provide
     assert client.delete(url).status_code == 204 and processes[-1].stopped
 
 
-def test_managed_stream_uses_private_endpoint_and_template(client, processes, provider):
+def test_managed_stream_uses_private_endpoint_and_template(processes, client, provider):
     calls = []
 
     def mock(request):
