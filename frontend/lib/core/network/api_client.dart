@@ -383,13 +383,18 @@ class ApiClient {
   Future<ModelsResponse> providerModels(String providerId) =>
       _json('GET', '/providers/$providerId/models', ModelsResponse.fromJson);
 
-  Future<LocalRuntimeStatus> localRuntimeStatus() =>
-      _json('GET', '/local-runtime/status', LocalRuntimeStatus.fromJson);
+  Future<LocalRuntimeStatus> localRuntimeStatus() => _json(
+    'GET',
+    '/local-runtime/status',
+    LocalRuntimeStatus.fromJson,
+    options: context.options(receiveTimeout: const Duration(seconds: 60)),
+  );
   Future<GgufInspectResponse> inspectGguf(String modelPath) => _json(
     'POST',
     '/local-runtime/inspect-gguf',
     GgufInspectResponse.fromJson,
     body: {'model_path': modelPath},
+    options: context.options(receiveTimeout: const Duration(seconds: 60)),
   );
   Future<GgufScanDirectoryResponse> scanGgufDirectory(String directoryPath) =>
       _json(
@@ -397,6 +402,7 @@ class ApiClient {
         '/local-runtime/scan-directory',
         GgufScanDirectoryResponse.fromJson,
         body: {'directory_path': directoryPath},
+        options: context.options(receiveTimeout: const Duration(seconds: 60)),
       );
   Future<LocalRuntimeStatus> loadLocalModel(
     String providerId, {
@@ -408,8 +414,12 @@ class ApiClient {
     body: {'provider_id': providerId, if (modelId != null) 'model_id': modelId},
     options: context.options(receiveTimeout: const Duration(seconds: 150)),
   );
-  Future<LocalRuntimeStatus> unloadLocalModel() =>
-      _json('POST', '/local-runtime/unload', LocalRuntimeStatus.fromJson);
+  Future<LocalRuntimeStatus> unloadLocalModel() => _json(
+    'POST',
+    '/local-runtime/unload',
+    LocalRuntimeStatus.fromJson,
+    options: context.options(receiveTimeout: const Duration(seconds: 60)),
+  );
 
   Future<SettingsDto> settings() =>
       _json('GET', '/settings', SettingsDto.fromJson);
