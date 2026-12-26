@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
 import 'package:ai_translator/core/network/request_context.dart';
@@ -21,8 +19,7 @@ import '../helpers/test_app.dart';
 
 class _MockApiClient extends Mock implements ApiClient {}
 
-bool get _isMacOS =>
-    Platform.isMacOS || defaultTargetPlatform == TargetPlatform.macOS;
+bool get _isMacOS => defaultTargetPlatform == TargetPlatform.macOS;
 
 String get _primaryShortcutLabel =>
     _isMacOS ? '⌘/Shift+Enter' : 'Ctrl/Shift+Enter';

@@ -1,19 +1,27 @@
 import 'package:ai_translator/app/shortcuts.dart';
+import 'package:ai_translator/core/contracts/contracts.dart';
+import 'package:ai_translator/core/network/api_client.dart';
+import 'package:ai_translator/core/network/request_context.dart';
 import 'package:ai_translator/features/text_translation/presentation/text_translation_page.dart';
 import 'package:ai_translator/services/preferences/client_bootstrap_store.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../helpers/test_app.dart';
+
+class _MockApiClient extends Mock implements ApiClient {}
 
 Future<void> _pumpMacApp(
   WidgetTester tester, {
   TextNewlineShortcut newlineShortcut = TextNewlineShortcut.enter,
   String initialLocation = '/dictionary',
+  ApiClient? client,
 }) async {
   tester.view.physicalSize = const Size(1280, 800);
   tester.view.devicePixelRatio = 1;
@@ -53,6 +61,7 @@ Future<void> _pumpMacApp(
     ProviderScope(
       overrides: testOverrides(
         readySession(
+          client: client,
           catalog: testCatalog,
           textNewlineShortcut: newlineShortcut,
         ),
@@ -97,6 +106,11 @@ void _macTestWidgets(
 }
 
 void main() {
+  setUpAll(() {
+    registerFallbackValue(CancelToken());
+    registerFallbackValue(const TextRequest(query: 'fallback'));
+  });
+
   _macTestWidgets('macOS shortcut map uses Command instead of Control', (
     tester,
   ) async {
@@ -161,6 +175,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('text-source-input')), findsOneWidget);
     expect(find.text('dictionary-route'), findsNothing);
+  });
+
+  _macTestWidgets('macOS label and Command+Enter submit use the same platform', (
+    tester,
+  ) async {
+    final api = _MockApiClient();
+    when(() => api.context).thenReturn(
+      RequestContext(
+        baseUri: Uri.parse('http://127.0.0.1:1/api/v1'),
+        mode: BackendMode.sidecar,
+        sessionToken: 'a' * 64,
+      ),
+    );
+    var submitCalls = 0;
+    when(
+      () => api.streamText(
+        any(),
+        cancelToken: any(named: 'cancelToken'),
+        requestId: any(named: 'requestId'),
+      ),
+    ).thenAnswer((_) {
+      submitCalls++;
+      return Stream.fromIterable([
+        DoneSseEvent(
+          const DoneResponse(
+            requestId: '00000000-0000-4000-8000-000000000911',
+            finalText: '【英语】 result',
+            usage: Usage(),
+            latencyMs: 5,
+            warnings: [],
+          ),
+          eventId: '00000000-0000-4000-8000-000000000911:1',
+          sequence: 1,
+        ),
+      ]);
+    });
+
+    await _pumpMacApp(tester, initialLocation: '/text', client: api);
+    expect(find.text('翻译 ⌘/Shift+Enter'), findsOneWidget);
+
+    final input = find.byKey(const Key('text-source-input'));
+    await tester.enterText(input, 'alpha');
+    await _tapModifierKey(
+      tester,
+      LogicalKeyboardKey.metaLeft,
+      LogicalKeyboardKey.enter,
+    );
+    await tester.pumpAndSettle();
+    expect(submitCalls, 1);
   });
 
   _macTestWidgets('macOS Command+Enter follows the text newline preference', (
