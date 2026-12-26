@@ -1,4 +1,4 @@
-"""Build the Windows or Linux console sidecar: uv run python packaging/build_sidecar.py."""
+"""Build the Windows, macOS or Linux console sidecar: uv run python packaging/build_sidecar.py."""
 
 import argparse
 import shutil
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "ai-translator-backend"
 BUNDLE = ROOT / "dist" / NAME
 FLUTTER = ROOT.parent / "frontend/build/windows/x64/runner/Release"
-APP_VERSION = "0.1.0-alpha3"
+APP_VERSION = "0.1.0-beta1"
 
 EXCLUDES = (
     "tkinter",
@@ -61,6 +61,8 @@ WINDOWS_HIDDEN_IMPORTS = (
     "ntsecuritycon",
 )
 
+MACOS_HIDDEN_IMPORTS = ("keyring.backends.macOS", "keyring.backends.macOS.api")
+
 LINUX_HIDDEN_IMPORTS = (
     "keyring.backends.SecretService",
     "secretstorage",
@@ -78,8 +80,8 @@ def typst_relative() -> str:
     return "tools/typst.exe" if sys.platform == "win32" else "tools/typst"
 
 
-def required_resources() -> set[str]:
-    return {
+def required_resources(llama_variant=None) -> set[str]:
+    required = {
         "languages.json",
         "academic.typ",
         "fonts/NotoSerifSC-VF.ttf",
@@ -89,15 +91,21 @@ def required_resources() -> set[str]:
         "packages/preview/mitex/0.2.8/typst.toml",
         "packages/preview/mitex/0.2.8/mitex.wasm",
         typst_relative(),
-        "tools/llama/llama-server.exe" if sys.platform == "win32" else "tools/llama/llama-server",
     }
+    if (llama_variant or fetch_export_tools.default_llama_variant()) != "none":
+        required.add(
+            "tools/llama/llama-server.exe"
+            if sys.platform == "win32"
+            else "tools/llama/llama-server"
+        )
+    return required
 
 
-def resources(llama_variant="standard"):
+def resources(llama_variant=None):
     # Re-stage from checksummed cache to avoid mixing CUDA and Vulkan binaries.
     fetch_export_tools.main(llama_variant=llama_variant)
     current = resource_manifest.hashes(ROOT)
-    missing = required_resources() - current.keys()
+    missing = required_resources(llama_variant) - current.keys()
     if missing:
         raise ValueError(f"Missing required export resources: {sorted(missing)}")
     # Only include the current platform's typst binary in expected bundle hashes.
@@ -166,14 +174,18 @@ def portable(target: Path, release: Path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--llama-variant", choices=("standard", "cuda"), default="standard")
+    parser.add_argument(
+        "--llama-variant",
+        choices=fetch_export_tools.LLAMA_VARIANTS,
+        default=fetch_export_tools.default_llama_variant(),
+    )
     parser.add_argument("--stage-dir", type=Path, help="Copy the complete onedir bundle here")
     parser.add_argument("--portable-dir", type=Path, help="Assemble a new Windows portable folder")
     parser.add_argument(
         "--flutter-release", type=Path, default=FLUTTER, help="Flutter Release path"
     )
     args = parser.parse_args()
-    if sys.platform != "win32" and not sys.platform.startswith("linux"):
+    if sys.platform not in ("win32", "darwin") and not sys.platform.startswith("linux"):
         parser.error(f"Unsupported platform: {sys.platform}")
     if args.portable_dir and sys.platform != "win32":
         parser.error("--portable-dir is only supported on Windows")
@@ -204,22 +216,29 @@ def main():
         "--add-data",
         f"{ROOT / 'assets'}{sep}assets",
         "--add-data",
-        f"{typst_path}{sep}tools",
-        "--add-data",
         f"{ROOT / 'migrations/env.py'}{sep}migrations",
         "--add-data",
         f"{ROOT / 'migrations/versions/*.py'}{sep}migrations/versions",
     ]
+    if sys.platform != "darwin":
+        command.extend(["--add-data", f"{typst_path}{sep}tools"])
     for module in EXCLUDES:
         command.extend(["--exclude-module", module])
-    hidden = COMMON_HIDDEN_IMPORTS + (
-        WINDOWS_HIDDEN_IMPORTS if sys.platform == "win32" else LINUX_HIDDEN_IMPORTS
-    )
+    hidden = COMMON_HIDDEN_IMPORTS + {
+        "win32": WINDOWS_HIDDEN_IMPORTS,
+        "darwin": MACOS_HIDDEN_IMPORTS,
+    }.get(sys.platform, LINUX_HIDDEN_IMPORTS)
     for module in hidden:
         command.extend(["--hidden-import", module])
     command.append("app/main.py")
     subprocess.run(command, cwd=ROOT, check=True)
-    shutil.copytree(ROOT / "tools/llama", BUNDLE / "_internal/tools/llama")
+    if sys.platform == "darwin":
+        # Keep the verified standalone Mach-O intact (no PyInstaller relinking/signing).
+        tools = BUNDLE / "_internal/tools"
+        tools.mkdir(exist_ok=True)
+        shutil.copy2(typst_path, tools)
+    if args.llama_variant != "none":
+        shutil.copytree(ROOT / "tools/llama", BUNDLE / "_internal/tools/llama")
     # Hash the actual onedir payload at sys._MEIPASS, not a development checkout.
     actual = resource_manifest.build(BUNDLE / "_internal")
     if actual != expected:

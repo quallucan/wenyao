@@ -3,6 +3,8 @@
 import os
 import re
 import stat
+import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path, PureWindowsPath
 
@@ -11,7 +13,33 @@ from app.core.errors import AppError, ErrorCode, invalid
 DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$) *(?:\..*)?")
 
 
+def _canonical_macos_system_prefix(path: Path) -> Path:
+    if sys.platform == "darwin" and path.parts[1:2] in (("tmp",), ("var",), ("etc",)):
+        return Path("/private") / path.relative_to("/")
+    return path
+
+
 def _remote(path):
+    if sys.platform == "darwin":
+        # Check enclosing mounts before stat can trigger remote I/O.
+        mounts = subprocess.check_output(["/sbin/mount"], text=True, timeout=2)
+        for line in mounts.splitlines():
+            location, _, flags = line.rpartition(" (")
+            if flags.split(",", 1)[0].rstrip(")") in {
+                "smbfs",
+                "afpfs",
+                "nfs",
+                "webdav",
+                "cifs",
+                "osxfuse",
+                "macfuse",
+                "fusefs",
+                "sshfs",
+            }:
+                mount = location.partition(" on ")[2]
+                if mount and path.is_relative_to(mount):
+                    return True
+        return False
     if os.name == "nt":
         import win32file
 
@@ -53,6 +81,7 @@ def local_stat(name: str) -> tuple[Path, os.stat_result]:
     ):
         raise denied
     try:
+        path = _canonical_macos_system_prefix(path)
         if _remote(path):
             raise denied
         for item in (*reversed(path.parents), path):
@@ -65,7 +94,7 @@ def local_stat(name: str) -> tuple[Path, os.stat_result]:
             ):
                 raise denied
         return path, before
-    except (OSError, ValueError, OverflowError):
+    except (OSError, ValueError, OverflowError, subprocess.SubprocessError):
         raise denied from None
 
 
@@ -105,6 +134,13 @@ def open_local(name, limit):
                     ctypes.c_void_p(msvcrt.get_osfhandle(fd)), buf, len(buf), 0
                 )
                 if not 0 < size < len(buf) or Path(buf.value.removeprefix("\\\\?\\")) != path:
+                    raise denied
+            elif sys.platform == "darwin":
+                import fcntl
+
+                # Darwin MAXPATHLEN and Python fcntl's buffer limit are both 1024.
+                raw = fcntl.fcntl(fd, 50, bytes(1024))  # F_GETPATH
+                if Path(os.fsdecode(raw.split(b"\0", 1)[0])) != path:
                     raise denied
             elif (
                 Path("/proc/self/fd").is_dir() and Path(os.readlink(f"/proc/self/fd/{fd}")) != path

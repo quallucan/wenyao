@@ -8,7 +8,7 @@ from app.core.types import DTO, N, Name, NonEmpty, U
 
 class ComputeDeviceDto(DTO):
     device_id: Name
-    backend: Literal["cuda", "vulkan", "other"]
+    backend: Literal["cuda", "vulkan", "metal", "other"]
     name: NonEmpty
     total_vram_mb: N
     free_vram_mb: N
@@ -17,7 +17,7 @@ class ComputeDeviceDto(DTO):
 
 class LocalRuntimeStatus(DTO):
     runtime_available: bool
-    runtime_variant: Literal["cuda", "standard", "missing"]
+    runtime_variant: Literal["cuda", "metal", "standard", "missing"]
     llama_version: NonEmpty | None
     cpu_physical_cores: int = Field(ge=1, le=1024)
     cpu_logical_cores: int = Field(ge=1, le=2048)
@@ -30,7 +30,7 @@ class LocalRuntimeStatus(DTO):
     loaded_model_id: Name | None
     loaded_model_name: NonEmpty | None
     active_device: NonEmpty | None
-    active_backend: Literal["cuda", "vulkan", "cpu"] | None
+    active_backend: Literal["cuda", "vulkan", "metal", "cpu"] | None
     active_ctx_size: N | None
     pid: N | None
     error_message: NonEmpty | None

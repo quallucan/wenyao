@@ -20,7 +20,8 @@ from app.core.errors import AppError, ErrorCode
 from app.platform.fonts import FontRegistry
 from app.platform.network import check_endpoint, normalize
 from app.platform.paths import PlatformPaths, xdg
-from app.platform.proxy import _gnome
+from app.platform.proxy import _gnome, _macos
+from app.platform.secrets import KeyringSecretStore
 from app.platform.supervisor import parse_args, read_token, validate_parent
 
 CLOUD = "https://api.deepseek.com/v1"
@@ -40,9 +41,7 @@ async def test_tun_dns_is_only_for_direct_sidecar_https_domains():
     ips = {"198.18.1.77", "198.19.255.255", "2001:2::129", "8.8.8.8"}
     assert await check_endpoint(CLOUD, False, config, dns(*ips)) == ips
     assert (
-        await check_endpoint(
-            CLOUD, False, config, dns(*ips), via_proxy=True, local_proxy=True
-        )
+        await check_endpoint(CLOUD, False, config, dns(*ips), via_proxy=True, local_proxy=True)
         == ips
     )
     for ip in ("198.18.1.77", "2001:2::129", "::ffff:198.18.1.77"):
@@ -61,6 +60,72 @@ async def test_tun_dns_is_only_for_direct_sidecar_https_domains():
             with pytest.raises(AppError) as exc:
                 await check_endpoint(url, local, runtime, dns(ip), **options)
             assert exc.value.code == ErrorCode.E_VALIDATION_SCHEMA_ERROR
+
+
+@pytest.mark.parametrize(
+    ("https", "http", "socks", "expected"),
+    [
+        ("443", "1", "1", "http://proxy.example:443"),
+        ("0", "1", "1", "http://[::1]:8080"),
+        ("bad", "0", "1", "socks5://localhost:1080"),
+        ("-1", "0", "0", None),
+    ],
+)
+def test_macos_proxy(monkeypatch, https, http, socks, expected):
+    def scutil(cmd, **kwargs):
+        assert cmd == ["/usr/sbin/scutil", "--proxy"]
+        assert kwargs == {"timeout": 1, "stderr": subprocess.DEVNULL, "text": True}
+        return f"""<dictionary> {{
+          HTTPSEnable : 1
+          HTTPSProxy : https://proxy.example/
+          HTTPSPort : {https}
+          HTTPEnable : {http}
+          HTTPProxy : ::1
+          HTTPPort : 8080
+          SOCKSEnable : {socks}
+          SOCKSProxy : localhost
+          SOCKSPort : 1080
+        }}"""
+
+    monkeypatch.setattr(subprocess, "check_output", scutil)
+    assert _macos() == expected
+
+
+def test_macos_paths_and_keychain(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("AI_TRANSLATOR_PORTABLE_DIR", raising=False)
+    paths = PlatformPaths()
+    config = tmp_path / "Library/Application Support/AITranslator"
+    assert paths.config == config / "config.json"
+    assert paths.db == config / "data/app.db"
+    assert paths.workspaces == tmp_path / "Library/Caches/AITranslator/workspace"
+    assert paths.logs == tmp_path / "Library/Logs/AITranslator"
+
+    class Keyring:
+        __module__ = "keyring.backends.macOS"
+        priority = 1
+
+        def get_password(self, service, ref):
+            assert ref == "ai_translator:probe"
+
+    store = KeyringSecretStore(Keyring())
+    assert store._call("probe", None, None)
+
+
+def test_macos_system_paths(monkeypatch):
+    from app.platform.local_file import _canonical_macos_system_prefix, _remote
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    for prefix in ("tmp", "var", "etc"):
+        assert _canonical_macos_system_prefix(Path(f"/{prefix}/child")) == Path(
+            f"/private/{prefix}/child"
+        )
+    assert _canonical_macos_system_prefix(Path("/tmp2")) == Path("/tmp2")
+    mounts = "/dev/disk on / (apfs, local)\n//user@host/share on /Volumes/My Share (smbfs, nodev)"
+    monkeypatch.setattr(subprocess, "check_output", lambda *a, **kw: mounts)
+    assert _remote(Path("/Volumes/My Share/file"))
+    assert not _remote(Path("/Volumes/My Share2/file"))
 
 
 def test_gnome_proxy_skips_zero_port_and_brackets_ipv6(monkeypatch):
@@ -129,6 +194,7 @@ def test_resources(paths, monkeypatch):
 
 
 def test_portable_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "user"))
     portable = tmp_path / "portable"
     portable.mkdir()
     for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
@@ -157,6 +223,7 @@ def test_portable_selection(tmp_path, monkeypatch):
 
 
 def test_portable_read_only_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "user"))
     for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
         monkeypatch.setenv(name, str(tmp_path / "user"))
     monkeypatch.delenv("AI_TRANSLATOR_PORTABLE_DIR", raising=False)
@@ -335,6 +402,7 @@ def test_sidecar(tmp_path, shutdown):
     env = os.environ.copy()
     for name in ("APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"):
         env[name] = str(tmp_path)
+    env["HOME"] = str(tmp_path)
     env.pop("AI_TRANSLATOR_PORTABLE_DIR", None)
     frozen = shutdown == "frozen"
     if frozen:
@@ -380,8 +448,8 @@ def test_sidecar(tmp_path, shutdown):
             "port": ready["port"],
             "pid": p.pid,
             "api_version": "v1",
-            "app_version": "0.1.0-alpha3",
-            "version": "0.1.0-alpha3",
+            "app_version": "0.1.0-beta1",
+            "version": "0.1.0-beta1",
         }
         assert 0 < ready["port"] <= 65535 and ready["pid"] > 0
         with httpx.Client(

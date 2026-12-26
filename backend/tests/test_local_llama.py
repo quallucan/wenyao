@@ -1,11 +1,14 @@
 """Offline GGUF metadata, runtime ownership and managed inference regressions."""
 
 import asyncio
+import io
 import json
 import os
 import re
 import sqlite3
 import struct
+import sys
+import tarfile
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -30,6 +33,94 @@ DEVICES = """Available devices:
   Vulkan1: NVIDIA GeForce RTX 4060 Laptop GPU (7956 MiB, 7188 MiB free)
   Vulkan2: Intel(R) UHD Graphics (16384 MiB, 16000 MiB free)
 """
+
+
+def test_metal_runtime(tmp_path, monkeypatch):
+    devices = hardware.parse_devices(
+        "MTL0: Apple M2 Pro (21845 MiB, 21845 MiB free)\nBLAS: Accelerate (0 MiB, 0 MiB free)"
+    )
+    selected = hardware.recommend_device(devices)
+    assert selected.device_id == "MTL0" and selected.backend == "metal"
+    assert hardware.recommend_device(devices[1:]) is None
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(hardware, "_SERVER", "llama-server")
+    folder = tmp_path / "tools/llama"
+    folder.mkdir(parents=True)
+    files = {"llama-server", "libggml-metal.dylib", "libllama.dylib"}
+    for file in files:
+        (folder / file).touch()
+    verified = set()
+
+    def verify(relative):
+        verified.add(relative)
+        return tmp_path / relative
+
+    paths = SimpleNamespace(config=tmp_path / "config.json", verify_resource=verify)
+    binary, variant = hardware.find_runtime(paths)
+    assert variant == "metal" and verified == {"tools/llama/" + f for f in files}
+    env = hardware.process_options(binary)["env"]
+    assert env["DYLD_LIBRARY_PATH"] == str(folder) and "LD_LIBRARY_PATH" not in env
+
+
+@pytest.mark.parametrize(("arch", "cpu"), [("arm64", "aarch64"), ("amd64", "x86_64")])
+def test_mac_typst(tmp_path, monkeypatch, arch, cpu):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "packaging"))
+    import fetch_export_tools as tools
+
+    folder = f"typst-{cpu}-apple-darwin"
+
+    def get(url, digest):
+        assert url.endswith(f"/v0.15.1/{folder}.tar.xz")
+        assert len(digest) == 64
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:xz") as tar:
+            item = tarfile.TarInfo(f"{folder}/typst")
+            item.size = len(cpu)
+            tar.addfile(item, io.BytesIO(cpu.encode()))
+        return data.getvalue()
+
+    monkeypatch.setattr(tools, "get", get)
+    assert tools._provision_typst(tmp_path, "darwin", arch).read_bytes() == cpu.encode()
+
+
+def test_mac_packaging(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "packaging"))
+    import build_sidecar
+    import fetch_export_tools as tools
+
+    assert tools.default_llama_variant("darwin", "aarch64") == "metal"
+    assert tools.default_llama_variant("darwin", "AMD64") == "none"
+    assert not any("llama" in p for p in build_sidecar.required_resources("none"))
+    keep = {
+        "llama-server",
+        "LICENSE",
+        "libllama-server-impl.dylib",
+        "libllama-common.1.dylib",
+        "libggml-metal.dylib",
+        "libmtmd.1.dylib",
+        "libllama.1.2.0.dylib",
+    }
+    skip = {"libllama-cli-impl.dylib", "libggml-rpc.1.dylib", "libllama-quantize-impl.dylib"}
+    archive = tmp_path / "metal.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for name in keep | skip:
+            item = tarfile.TarInfo("bin/" + name)
+            item.size = 1
+            tar.addfile(item, io.BytesIO(b"x"))
+        for name, target in [
+            ("libllama.dylib", "libllama.1.dylib"),
+            ("libllama.1.dylib", "libllama.1.2.0.dylib"),
+        ]:
+            item = tarfile.TarInfo(name)
+            item.type, item.linkname = tarfile.SYMTYPE, target
+            tar.addfile(item)
+    monkeypatch.setattr(tools, "_llama_archive", lambda *args: archive)
+    tools._provision_llama(tmp_path, "darwin", "metal")
+    folder = tmp_path / "llama"
+    assert {p.name for p in folder.iterdir()} == keep | {"libllama.dylib", "libllama.1.dylib"}
+    assert all(not p.is_symlink() and p.read_bytes() == b"x" for p in folder.iterdir())
+    tools._provision_llama(tmp_path, "darwin", "none")
+    assert not folder.exists()
 
 
 def _string(value):

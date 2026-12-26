@@ -3,12 +3,38 @@
 import asyncio
 import os
 import subprocess
+import sys
 
 
 def _windows():
     from urllib.request import getproxies_registry
 
     return getproxies_registry().get("https")
+
+
+def _macos():
+    output = subprocess.check_output(
+        ["/usr/sbin/scutil", "--proxy"], timeout=1, stderr=subprocess.DEVNULL, text=True
+    )
+    settings = {}
+    for line in output.splitlines():
+        key, _, value = line.partition(":")
+        settings[key.strip()] = value.strip()
+    for proto in ("HTTPS", "HTTP", "SOCKS"):
+        if settings.get(proto + "Enable") != "1":
+            continue
+        host = settings.get(proto + "Proxy", "").split("://", 1)[-1].rstrip("/")
+        try:
+            port = int(settings.get(proto + "Port", ""))
+        except ValueError:
+            continue
+        if not host or not 0 < port <= 65535:
+            continue
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        scheme = "socks5" if proto == "SOCKS" else "http"
+        return f"{scheme}://{host}:{port}"
+    return None
 
 
 def _gnome():
@@ -55,6 +81,7 @@ def _gnome():
 
 async def system_proxy():
     try:
-        return await asyncio.to_thread(_windows if os.name == "nt" else _gnome)
+        lookup = {"win32": _windows, "darwin": _macos}.get(sys.platform, _gnome)
+        return await asyncio.to_thread(lookup)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None

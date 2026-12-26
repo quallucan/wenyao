@@ -1,9 +1,10 @@
-"""Provision release resources on Windows and Linux. Run before packaging, never at runtime."""
+"""Provision release resources on Windows, macOS and Linux. Run before packaging, never at runtime."""
 
 import argparse
 import hashlib
 import io
 import os
+import platform
 import re
 import shutil
 import stat
@@ -28,6 +29,28 @@ TYPST_WINDOWS_SHA256 = "19ce3551153c2fe7ee9fa2f95208310c8f4d3209fedb699e0333faf8
 
 TYPST_LINUX_URL = "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz"
 TYPST_LINUX_SHA256 = "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c"
+
+TYPST_MACOS = {
+    "arm64": ("aarch64", "48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a"),
+    "x86_64": ("x86_64", "7f9fdd9584866245de9a79e0add8f9236fae6f40a8a45e2c4771ccc14db4e0fa"),
+}
+LLAMA_VARIANTS = ("standard", "cuda", "metal", "none")
+
+
+def _mac_arch(arch=None):
+    machine = (arch or platform.machine()).lower()
+    if machine in ("arm64", "aarch64"):
+        return "arm64"
+    if machine in ("x86_64", "amd64"):
+        return "x86_64"
+    raise ValueError(f"Unsupported macOS architecture: {machine}")
+
+
+def default_llama_variant(platform_name=None, arch=None):
+    if (platform_name or sys.platform) == "darwin":
+        return "metal" if _mac_arch(arch) == "arm64" else "none"
+    return "standard"
+
 
 FONT_DOWNLOADS = {
     "NotoSerifSC-VF.ttf": (
@@ -96,7 +119,7 @@ def _provision_mitex(package: Path) -> None:
         archive.extractall(package, filter="data")
 
 
-def _provision_typst(tools: Path, platform_name: str) -> Path:
+def _provision_typst(tools: Path, platform_name: str, arch: str | None = None) -> Path:
     if platform_name == "win32":
         binary = tools / "typst.exe"
         if not binary.is_file():
@@ -104,15 +127,23 @@ def _provision_typst(tools: Path, platform_name: str) -> Path:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
                 binary.write_bytes(archive.read("typst-x86_64-pc-windows-msvc/typst.exe"))
         return binary
-    if platform_name.startswith("linux"):
+    if platform_name.startswith("linux") or platform_name == "darwin":
         binary = tools / "typst"
-        if not binary.is_file():
-            data = get(TYPST_LINUX_URL, TYPST_LINUX_SHA256)
+        # Both Mac architectures share a destination; never reuse a different slice.
+        if platform_name == "darwin" or not binary.is_file():
+            if platform_name == "darwin":
+                cpu, digest = TYPST_MACOS[_mac_arch(arch)]
+                folder = f"typst-{cpu}-apple-darwin"
+                url = f"https://github.com/typst/typst/releases/download/v0.15.1/{folder}.tar.xz"
+            else:
+                folder = "typst-x86_64-unknown-linux-musl"
+                url, digest = TYPST_LINUX_URL, TYPST_LINUX_SHA256
+            data = get(url, digest)
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:xz") as archive:
-                member = archive.getmember("typst-x86_64-unknown-linux-musl/typst")
+                member = archive.getmember(f"{folder}/typst")
                 extracted = archive.extractfile(member)
                 if extracted is None:
-                    raise ValueError("Missing typst binary in Linux tarball")
+                    raise ValueError("Missing typst binary in tarball")
                 binary.write_bytes(extracted.read())
             binary.chmod(binary.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         return binary
@@ -121,6 +152,10 @@ def _provision_typst(tools: Path, platform_name: str) -> Path:
 
 LLAMA_RELEASE = "b13689"
 LLAMA_ARCHIVES = {
+    ("darwin", "metal"): (
+        "llama-b13689-bin-macos-arm64.tar.gz",
+        "f32c2a356a543af62a5b0ac607fed704271279d1dba05ce4650268f40adb0a19",
+    ),
     ("win32", "vulkan"): (
         "llama-b13689-bin-win-vulkan-x64.zip",
         "3511cbf8e60bcaa85bc11d5ad52ac5f1524992f76ff96f260975c1d8215c00f5",
@@ -180,12 +215,24 @@ def _llama_archive(platform_name, part):
     return path
 
 
-def _runtime_file(name, windows):
+def _runtime_file(name, platform_name):
     if not re.fullmatch(r"[\w.+-]+", name):
         return False
     if name.startswith("LICENSE"):
         return True
-    if windows:
+    if platform_name == "darwin":
+        return name in {
+            "llama-server",
+            "libllama-server-impl.dylib",
+            "libllama.dylib",
+            "libllama.1.dylib",
+            "libllama.1.2.0.dylib",
+        } or (
+            name.endswith(".dylib")
+            and name.startswith(("libllama-common", "libmtmd", "libggml"))
+            and not name.startswith("libggml-rpc")
+        )
+    if platform_name == "win32":
         name = name.lower()
         return name in {
             "llama-server.exe",
@@ -214,13 +261,13 @@ def _runtime_file(name, windows):
     )
 
 
-def _extract_llama(path: Path, target: Path):
+def _extract_llama(path: Path, target: Path, platform_name: str):
     # Never extract a directory, link or path from the archive onto the host.
     if path.suffix == ".zip":
         with zipfile.ZipFile(path) as archive:
             for item in archive.infolist():
                 name = PurePosixPath(item.filename).name
-                if not item.is_dir() and _runtime_file(name, True):
+                if not item.is_dir() and _runtime_file(name, platform_name):
                     with archive.open(item) as source, (target / name).open("wb") as dest:
                         shutil.copyfileobj(source, dest)
         return
@@ -228,11 +275,15 @@ def _extract_llama(path: Path, target: Path):
     with tarfile.open(path, "r:gz") as archive:
         for member in archive:
             name = PurePosixPath(member.name).name
-            if not _runtime_file(name, False):
+            if not _runtime_file(name, platform_name):
                 continue
             if member.issym() or member.islnk():
                 link = PurePosixPath(member.linkname)
-                if link.is_absolute() or ".." in link.parts or not _runtime_file(link.name, False):
+                if (
+                    link.is_absolute()
+                    or ".." in link.parts
+                    or not _runtime_file(link.name, platform_name)
+                ):
                     raise ValueError("Unsafe llama library link")
                 links[name] = link.name
             elif member.isfile():
@@ -251,12 +302,18 @@ def _extract_llama(path: Path, target: Path):
 
 
 def _provision_llama(tools: Path, platform_name: str, variant: str):
-    parts = ("cuda", "cudart") if variant == "cuda" else ("vulkan",)
+    if variant == "none":
+        if (tools / "llama").exists():
+            shutil.rmtree(tools / "llama")
+        return
+    parts = {"cuda": ("cuda", "cudart"), "standard": ("vulkan",), "metal": ("metal",)}[variant]
+    if (platform_name, parts[0]) not in LLAMA_ARCHIVES:
+        raise ValueError(f"Unsupported llama variant: {platform_name}/{variant}")
     with TemporaryDirectory(dir=tools) as temp:
         stage = Path(temp) / "new"
         stage.mkdir()
         for part in parts:
-            _extract_llama(_llama_archive(platform_name, part), stage)
+            _extract_llama(_llama_archive(platform_name, part), stage, platform_name)
         binary = "llama-server.exe" if platform_name == "win32" else "llama-server"
         if not (stage / binary).is_file():
             raise ValueError(f"Missing {binary} in llama archive")
@@ -266,8 +323,14 @@ def _provision_llama(tools: Path, platform_name: str, variant: str):
         stage.rename(target)
 
 
-def main(platform_name: str | None = None, llama_variant: str = "standard"):
+def main(
+    platform_name: str | None = None, llama_variant: str | None = None, arch: str | None = None
+):
     target_platform = platform_name or sys.platform
+    default = default_llama_variant(target_platform, arch)
+    llama_variant = llama_variant or default
+    if llama_variant == "metal" and default != "metal":
+        raise ValueError("Metal requires Apple Silicon")
     tools = ROOT / "tools"
     fonts = ROOT / "assets/fonts"
     package = ROOT / "assets/packages/preview/mitex/0.2.8"
@@ -275,7 +338,7 @@ def main(platform_name: str | None = None, llama_variant: str = "standard"):
         folder.mkdir(parents=True, exist_ok=True)
     _provision_fonts(fonts)
     _provision_mitex(package)
-    binary = _provision_typst(tools, target_platform)
+    binary = _provision_typst(tools, target_platform, arch)
     _provision_llama(tools, target_platform, llama_variant)
     if target_platform == sys.platform:
         subprocess.run([str(binary), "--version"], check=True)
@@ -287,5 +350,5 @@ def main(platform_name: str | None = None, llama_variant: str = "standard"):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--llama-variant", choices=("standard", "cuda"), default="standard")
+    parser.add_argument("--llama-variant", choices=LLAMA_VARIANTS)
     main(llama_variant=parser.parse_args().llama_variant)

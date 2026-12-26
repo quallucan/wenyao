@@ -1,4 +1,4 @@
-import os
+import sys
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -33,7 +33,9 @@ async def health(c: Services) -> Health:
 async def info(c: Services) -> Info:
     return Info(
         mode=c.config.mode,
-        platform="windows" if os.name == "nt" else "linux",
+        platform="windows"
+        if sys.platform == "win32"
+        else ("macos" if sys.platform == "darwin" else "linux"),
         arch="x64",
         detectors=list(c.detectors),
         export_engines=["markdown", "typst"] if c.fonts.typst_available else ["markdown"],

@@ -165,14 +165,23 @@ class PlatformPaths:
             self.logs = portable / "logs"
             return
         if root is not None:
-            config = data = cache = logs = root
+            config = data = cache = root
+            logs = root / "logs"
+        elif sys.platform == "darwin":
+            base = Path.home() / "Library"
+            config = base / "Application Support/AITranslator"
+            data = config / "data"
+            cache = base / "Caches/AITranslator"
+            logs = base / "Logs/AITranslator"
         elif os.name == "nt":
             config = Path(os.environ["APPDATA"]) / "AITranslator"
             data = config / "data"
-            logs = cache = Path(os.environ["LOCALAPPDATA"]) / "AITranslator"
+            cache = Path(os.environ["LOCALAPPDATA"]) / "AITranslator"
+            logs = cache / "logs"
         else:
             config = xdg("CONFIG", ".config")
-            data = logs = xdg("DATA", ".local/share")
+            data = xdg("DATA", ".local/share")
+            logs = data / "logs"
             cache = xdg("CACHE", ".cache")
         if any(
             not p.is_absolute() or str(p).startswith(("\\\\", "//")) for p in (config, data, cache)
@@ -186,7 +195,7 @@ class PlatformPaths:
         self.config = private_dir(config) / "config.json"
         self.db = private_dir(data) / "app.db"
         self.workspaces = private_dir(private_dir(cache) / "workspace")
-        self.logs = private_dir(logs / "logs")
+        self.logs = private_dir(logs)
         if self.db.is_symlink():
             raise ValueError("unsafe database")
 

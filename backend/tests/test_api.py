@@ -53,7 +53,7 @@ def test_catalog_and_system(client, samples, paths):
         typst_available=installed,
     )
     info = client.get(BASE + "/system/info").json()
-    assert info["platform"] in ("windows", "linux")
+    assert info["platform"] in ("windows", "linux", "macos")
     assert info == dict(
         samples[2]["response"],
         platform=info["platform"],
