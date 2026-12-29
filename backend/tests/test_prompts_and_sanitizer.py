@@ -33,7 +33,7 @@ def test_layers_and_terms():
     assert "<原中文单词> -> 【<目标语言>】" in w.layers[1] and "  - 使用场景：（" in w.layers[1]
     assert '"日语"' in w.layers[2] and "\\n{target}" in w.layers[3]
     assert "自旋轨道" in w.layers[3] and not any(s in w.layers[3] for s in ("短", "缺席", "不选"))
-    assert w.layers[4] == "请自行判断输入语言。"
+    assert w.layers[4].startswith("请自行判断输入语言。")
     b = a.assemble("text", "x", hint="法语", protected_ids=["[[REF_001]]"])
     for prefix in (
         "【英语】 <英文版翻译>",
@@ -73,15 +73,37 @@ def test_explicit_target_overrides_defaults_and_suffix(task, target, expected):
     assert "否则中文译为英语" not in rule and "auto 时" not in rule and "尾注候选" not in rule
     assert all(fragment in rule for fragment in expected)
     assert prompt.layers[5].endswith(
-        f'最终核对：输出目标语言必须为 "{target}"，不得输出默认英语/中文。'
+        f'输出目标语言必须为 "{target}"，不得回退到其他语言。'
     )
+
+
+@pytest.mark.parametrize("target", ["auto", "中文"])
+@pytest.mark.parametrize("hint", [None, "日语"])
+@pytest.mark.parametrize(
+    "task,probe", [("word", False), ("text", False), ("document", False), ("document", True)]
+)
+def test_distinct_languages(task, probe, target, hint):
+    prompt = PromptAssembler().assemble(task, "解析", target=target, hint=hint, probe=probe)
+    base, format_rule, route, _, detection, check = prompt.layers
+    distinct = "严禁将输入语言判断为与输出语言相同。"
+    assert distinct in base and distinct in detection
+    if target != "auto":
+        assert f'严禁将输入语言判断为 "{target}"' in route
+    if probe:
+        assert "严禁将 source 判断为与 target 相同" in format_rule
+    else:
+        assert "最终核对：" + distinct in check
+    if task == "word":
+        assert "【<单词语言>】必须与释义语言不同" in format_rule
+    elif task == "text":
+        assert "<判断出的语言>不得与目标语言相同" in format_rule
 
 
 def test_auto_target_and_probe_keep_their_routing_rules():
     assembler = PromptAssembler()
     auto = assembler.assemble("text", "哈密顿量（德语）", suffix="德语")
     assert "否则中文译为英语" in auto.layers[2] and '尾注候选为 "德语"' in auto.layers[2]
-    assert "最终核对" not in auto.layers[5]
+    assert "最终核对" in auto.layers[5]
     assert "auto 时中文译为英语" in assembler.assemble("document", "x").layers[2]
     probe = assembler.assemble("document", "x", target="法语", probe=True)
     assert "强制目标语言覆写" in probe.layers[2] and "所有可译正文" not in probe.layers[2]
