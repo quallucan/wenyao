@@ -193,10 +193,20 @@ jobs:
           import os, re
           from pathlib import Path
 
+          DISCLAIMER = (
+              "免责声明：本软件的用户应当知晓软件中没有采用确定性知识如词典，因此可能由于大语言模型的不确定性产生错误。"
+              "由于大语言模型本身的原因，如模型幻觉、世界知识不足或小模型能力问题等，而导致的翻译错误，进而产生的一切后果，作者概不负责。"
+          )
+
           ver = os.environ["VER"]
           text = Path("CHANGELOG.md").read_text(encoding="utf-8")
           m = re.search(rf"^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
           body = m.group(1).strip() if m else f"文鳐 (Wenyao) v{ver}"
+          intro = text.split("\n## [", 1)[0]
+          dm = re.search(r"^>\s*(免责声明：[^\n]+)", intro, re.M)
+          disclaimer = dm.group(1).strip() if dm else DISCLAIMER
+          if disclaimer not in body:
+              body = f"{body}\n\n---\n\n> {disclaimer}"
           Path("release-notes.md").write_text(body + "\n", encoding="utf-8")
           print(body)
           PY

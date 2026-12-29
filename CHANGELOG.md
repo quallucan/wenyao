@@ -2,7 +2,9 @@
 
 All notable changes to **文鳐 (Wenyao)** are documented in this file.
 
-## [0.1.0-beta1] - 2026-12-26
+> 免责声明：本软件的用户应当知晓软件中没有采用确定性知识如词典，因此可能由于大语言模型的不确定性产生错误。由于大语言模型本身的原因，如模型幻觉、世界知识不足或小模型能力问题等，而导致的翻译错误，进而产生的一切后果，作者概不负责。
+
+## [0.1.0-beta1] - 2026-12-30
 
 重要更新：新增 macOS 桌面端支持，同时提供 Apple Silicon 和 Intel 两个版本的 `.dmg` 安装包。
 
@@ -12,6 +14,11 @@ All notable changes to **文鳐 (Wenyao)** are documented in this file.
 macOS 端已适配系统钥匙串（Keychain）安全存储 API Key、系统代理自动读取、`⌘` 快捷键以及原生文件选择与拖拽导入。
 
 首次安装提示：当前版本尚未经过 Apple 开发者公证，若 macOS 提示“已损坏”或“无法验证开发者”，请在终端执行 `xattr -cr /Applications/Wenyao.app` 后重新打开。
+
+另做两项改动：
+
+1. 词典查询界面的发送快捷键改为仅保留 `Enter` 选项，不再与文本翻译共用 `Enter` / `Ctrl(⌘)/Shift+Enter` 切换逻辑；文本翻译的快捷键设计保持不变。
+2. 优化提示词规则，明确要求 AI 不得将输入语言判断为与输出语言相同。
 
 ## [0.1.0-alpha3] - 2026-12-25
 
