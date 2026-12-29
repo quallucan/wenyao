@@ -299,7 +299,7 @@ void main() {
   });
 
   testWidgets(
-    'translation settings splits into 3 sections with left-label right-control layout and newline shortcut switcher',
+    'translation settings splits into 4 sections with dictionary Enter and text newline shortcut controls',
     (tester) async {
       tester.view.physicalSize = const Size(1400, 1100);
       tester.view.devicePixelRatio = 1;
@@ -314,8 +314,27 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('翻译模式与术语'), findsOneWidget);
+      expect(find.text('词典查询'), findsOneWidget);
       expect(find.text('文本翻译'), findsOneWidget);
       expect(find.text('文档翻译'), findsOneWidget);
+      expect(
+        find.text('词典查询仅使用 Enter 发送，不受文本翻译快捷键影响'),
+        findsOneWidget,
+      );
+      final dictionaryShortcut = tester.widget<DropdownButton<String>>(
+        find.descendant(
+          of: find.byKey(const Key('dictionary-submit-shortcut')),
+          matching: find.byType(DropdownButton<String>),
+        ),
+      );
+      expect(dictionaryShortcut.value, 'enter');
+      expect(dictionaryShortcut.onChanged, isNotNull);
+      expect(dictionaryShortcut.items, hasLength(1));
+      expect(dictionaryShortcut.items!.single.value, 'enter');
+      expect(
+        (dictionaryShortcut.items!.single.child as Text).data,
+        'Enter',
+      );
 
       // Left label sits to the left of its right-hand control with >= 16px font.
       final labelWidget = tester.widget<Text>(find.text('输出严格度'));
