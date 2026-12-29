@@ -678,7 +678,7 @@ def test_cloud_service_prompts(client, monkeypatch, adapter):
 
 def compact(task, raw, **options):
     prompt = PromptAssembler().assemble_local(task, raw, **options)
-    assert "<" not in prompt.system and "[]" not in prompt.system
+    assert all(s not in prompt.system for s in ("<", "[]", "注："))
     assert "代码围栏" in prompt.system
     assert [m.role for m in prompt.messages] == ["user", "assistant"] * (
         len(prompt.history) // 2
@@ -707,6 +707,19 @@ def test_compact_a1(raw, source, suffix):
     assert not override.history and "释义必须用日语" in override.system
 
 
+@pytest.mark.parametrize(
+    "raw,target,suffix", [("解析", "中文", None), ("勉強（中文）", "auto", "中文"), ("勉強", "ZH-CN", None)]
+)
+def test_compact_kanji_with_chinese_target(raw, target, suffix):
+    word = compact("word", raw, target=target, suffix=suffix)
+    assert "A1" in word.system and "A2" not in word.system
+    assert "严禁将原词语言判断为与输出语言相同" in word.system
+    text = compact("text", raw, target=target, suffix=suffix)
+    assert "严禁将输入语言判断为中文" in text.system
+    assert text.user.content.startswith("请将以下外语翻译为简体中文")
+    assert "将中文翻译为中文" not in text.system
+
+
 def test_compact_a2():
     auto = compact("word", "量子")
     assert len(auto.history) == 2 and auto.history[1].content.startswith("本征态 -> 【英语】")
@@ -721,6 +734,7 @@ def test_compact_a2():
 
 def test_compact_text_directions_and_context():
     zh = compact("text", "这是量子。")
+    assert "严禁将输入语言判断为英语" in zh.system
     assert zh.user.content == "请翻译为英语：\n这是量子。"
     assert zh.history[1].content == "【英语】 Quantum decoherence limits the lifetime of qubits."
     assert "【法语】" in compact("text", "这是量子。(法语)", suffix="法语").system
@@ -739,18 +753,21 @@ def test_compact_text_directions_and_context():
         terms=[{"source": "Spin", "target": "旋量"}],
     )
     assert fr.user.content == "请将以下文本翻译为法语：\nSpin. ID1"
+    assert "严禁将源语言判断为法语" in fr.system
     assert fr.history[1].content.startswith("【英语 -> 法语】 ")
     assert all(s in fr.system for s in ("旋量", "ID1", "通顺自然"))
 
 
 def test_compact_document():
     probe = compact("document", "Body", probe=True)
+    assert "严禁将 source 判断为与 target 相同" in probe.system
     assert json.loads(probe.history[1].content) == {
         "source": "英语",
         "target": "中文",
         "uncertainty": None,
     }
     empty = compact("document", "Body", mode="custom", extra="  ", retry_prompt=" ")
+    assert "严禁将输入语言判断为与输出语言相同" in empty.system
     assert not empty.history and "Markdown" in empty.system
     assert all(s not in empty.system for s in ("auto", "偏好", "章节路径", "前文译句"))
     chunk = compact(
