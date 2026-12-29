@@ -40,7 +40,9 @@ final class AppShortcuts extends ConsumerWidget {
       alt: alt,
     );
     final allowPrimaryEnterSubmit =
-        actions.scope != 'text' || newlineShortcut == TextNewlineShortcut.enter;
+        actions.scope == 'documents' ||
+        (actions.scope == 'text' &&
+            newlineShortcut == TextNewlineShortcut.enter);
     final allowShiftEnterSubmit =
         actions.scope == 'text' && newlineShortcut == TextNewlineShortcut.enter;
     final bindings = <ShortcutActivator, VoidCallback>{

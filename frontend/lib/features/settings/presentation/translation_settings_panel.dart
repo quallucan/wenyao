@@ -347,6 +347,22 @@ final class _TranslationSettingsPanelState
           const SizedBox(height: 8),
           const GlossaryManager(),
           const Divider(height: 36),
+          const SettingsSectionHeader(title: '词典查询'),
+          SettingsItemRow(
+            label: '发送快捷键',
+            description: '词典查询仅使用 Enter 发送，不受文本翻译快捷键影响',
+            control: DropdownButtonFormField<String>(
+              key: const Key('dictionary-submit-shortcut'),
+              value: 'enter',
+              isExpanded: true,
+              decoration: settingsControlDecoration(),
+              items: const [
+                DropdownMenuItem(value: 'enter', child: Text('Enter')),
+              ],
+              onChanged: (_) {},
+            ),
+          ),
+          const Divider(height: 36),
           const SettingsSectionHeader(title: '文本翻译'),
           SettingsItemRow(
             label: '换行快捷键',

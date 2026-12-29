@@ -126,7 +126,6 @@ void main() {
         LogicalKeyboardKey.digit4,
         LogicalKeyboardKey.comma,
         LogicalKeyboardKey.keyK,
-        LogicalKeyboardKey.enter,
         LogicalKeyboardKey.keyL,
         LogicalKeyboardKey.keyB,
         LogicalKeyboardKey.keyS,
@@ -153,6 +152,27 @@ void main() {
         reason: '$activator',
       );
     }
+    const commandEnter = SingleActivator(
+      LogicalKeyboardKey.enter,
+      meta: true,
+    );
+    const shiftEnter = SingleActivator(
+      LogicalKeyboardKey.enter,
+      shift: true,
+    );
+    expect(
+      shortcuts.bindings.keys.any(
+        (actual) => _sameActivator(actual, commandEnter),
+      ),
+      isFalse,
+    );
+    expect(
+      shortcuts.bindings.keys.any(
+        (actual) => _sameActivator(actual, shiftEnter),
+      ),
+      isFalse,
+    );
+
     const controlDigit2 = SingleActivator(
       LogicalKeyboardKey.digit2,
       control: true,
@@ -175,6 +195,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('text-source-input')), findsOneWidget);
     expect(find.text('dictionary-route'), findsNothing);
+  });
+
+  _macTestWidgets('macOS Command+Enter remains bound for text and documents', (
+    tester,
+  ) async {
+    for (final path in ['/text', '/documents']) {
+      await _pumpMacApp(tester, initialLocation: path);
+      final shortcuts = tester.widget<CallbackShortcuts>(
+        find.byType(CallbackShortcuts),
+      );
+      const commandEnter = SingleActivator(
+        LogicalKeyboardKey.enter,
+        meta: true,
+      );
+      expect(
+        shortcuts.bindings.keys.any(
+          (actual) => _sameActivator(actual, commandEnter),
+        ),
+        isTrue,
+        reason: '$path must retain Command+Enter submission',
+      );
+    }
   });
 
   _macTestWidgets('macOS label and Command+Enter submit use the same platform', (
