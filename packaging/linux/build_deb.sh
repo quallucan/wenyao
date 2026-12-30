@@ -124,9 +124,9 @@ EOF
     echo "Installed-Size: ${installed_size}"
     echo "Depends: libgtk-3-0t64 | libgtk-3-0, libblkid1, liblzma5, libsecret-tools"
     if [[ "${ed}" == "standard" ]]; then
-      echo "Recommends: gnome-keyring | kwalletmanager, libsecret-1-0, libvulkan1"
+      echo "Recommends: gnome-keyring | kwalletmanager, libsecret-1-0, libvulkan1, libgl1-mesa-dri, libegl-mesa0"
     else
-      echo "Recommends: gnome-keyring | kwalletmanager, libsecret-1-0"
+      echo "Recommends: gnome-keyring | kwalletmanager, libsecret-1-0, libgl1-mesa-dri, libegl-mesa0"
     fi
     if [[ -n "${provides_line}" ]]; then
       echo "${provides_line}"
