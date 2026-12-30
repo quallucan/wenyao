@@ -68,6 +68,7 @@ def test_metal_runtime(tmp_path, monkeypatch):
 @pytest.mark.parametrize("device_timeout", [False, True])
 def test_probe_metal_runtime(tmp_path, monkeypatch, device_timeout):
     binary = tmp_path / "llama-server"
+    monkeypatch.setattr(hardware, "detect_gpu_driver_issue", lambda: None)
     monkeypatch.setattr(hardware, "find_runtime", lambda paths: (binary, "metal"))
     calls = []
 
@@ -89,6 +90,111 @@ def test_probe_metal_runtime(tmp_path, monkeypatch, device_timeout):
         assert info.devices == []
     else:
         assert [(d.device_id, d.backend) for d in info.devices] == [("MTL0", "metal")]
+
+
+@pytest.mark.parametrize("source", ["sys", "proc"])
+@pytest.mark.parametrize("library", ["libcuda.so.1", "libEGL_nvidia.so.0", "libGLX_nvidia.so.0"])
+def test_linux_driver_versions(tmp_path, monkeypatch, source, library):
+    sys_file, proc_file = tmp_path / "sys", tmp_path / "proc"
+    kernel = "620.73.04"
+    updated = "620.85.02"
+    link = tmp_path / library
+    link.touch()
+    target = link.with_suffix("." + updated)
+    resolve = Path.resolve
+
+    # Simulate symlinks without requiring Windows Developer Mode.
+    def resolved(path, **kwargs):
+        return target if path == link else resolve(path, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", resolved)
+
+    def detect():
+        return hardware._linux_driver_issue(sys_file, proc_file, [tmp_path])
+
+    assert detect() is None
+    if source == "sys":
+        sys_file.write_text(f" {kernel}\n")
+    else:
+        proc_file.write_text(f"NVRM version: NVIDIA UNIX Kernel Module  {kernel}  Wed")
+    message = detect()
+    assert kernel in message and updated in message and "CPU" in message
+    target = link.with_suffix("." + kernel)
+    assert detect() is None
+    target = link
+    assert detect() is None
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "NVRM: API mismatch",
+        "driver/library version mismatch",
+        "cudaErrorSystemDriverMismatch",
+        "error 803",
+        "CUDA driver version is insufficient",
+        "cudaErrorInsufficientDriver",
+        "VK_ERROR_INCOMPATIBLE_DRIVER",
+        "vkEnumeratePhysicalDevices failed",
+        "failed to initialize Vulkan",
+        "cudaErrorUnknown",
+        "error 999",
+        "DXGI_ERROR_DEVICE_REMOVED",
+        "DXGI_ERROR_DEVICE_RESET",
+    ],
+)
+def test_driver_error_redaction(signature):
+    warning = hardware.classify_gpu_driver_error(f"/secret/token: {signature}")
+    assert "CPU" in warning and "secret" not in warning
+    assert hardware.classify_gpu_driver_error("error 9999") is None
+
+
+_CPU_MASKS = ("CUDA_VISIBLE_DEVICES", "GGML_VK_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")
+
+
+def test_cpu_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "2")
+    binary = tmp_path / "llama-server"
+    assert hardware.process_options(binary)["env"]["CUDA_VISIBLE_DEVICES"] == "2"
+    env = hardware.process_options(binary, cpu_only=True)["env"]
+    assert all(env[key] == "" for key in _CPU_MASKS)
+
+
+@pytest.mark.parametrize(
+    "scenario", ["mismatch", "retry", "abort", "nvrm", "vulkan", "timeout", "empty"]
+)
+def test_driver_probe(monkeypatch, tmp_path, scenario):
+    binary = tmp_path / "llama-server"
+    warning = "驱动版本不匹配" if scenario == "mismatch" else None
+    monkeypatch.setattr(hardware, "detect_gpu_driver_issue", lambda: warning)
+    monkeypatch.setattr(hardware, "find_runtime", lambda paths: (binary, "cuda"))
+    calls = []
+
+    def run(command, *, timeout, env, **kwargs):
+        cpu = all(env.get(key) == "" for key in _CPU_MASKS)
+        calls.append((command[1], timeout, cpu))
+        if command[1] == "--version":
+            if not cpu and scenario in ("retry", "abort"):
+                data = b"CUDA driver version is insufficient" if scenario == "retry" else b""
+                raise subprocess.CalledProcessError(1, command, output=data)
+            return SimpleNamespace(stdout=b"version: b123\n")
+        if scenario == "empty":
+            return SimpleNamespace(stdout=b"failed to initialize Vulkan")
+        if scenario == "timeout":
+            raise subprocess.TimeoutExpired(command, timeout, output=b"error 999")
+        data = b"NVRM: API mismatch" if scenario == "nvrm" else b"VK_ERROR_INCOMPATIBLE_DRIVER"
+        raise subprocess.CalledProcessError(1, command, output=data)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    info = hardware.probe_runtime(None)
+    assert (info.binary, info.variant, info.version) == (binary, "cuda", "b123")
+    assert info.devices == [] and info.driver_warning
+    if scenario == "mismatch":
+        assert info.driver_warning == warning and calls == [("--version", 12, True)]
+    elif scenario in ("retry", "abort"):
+        assert calls == [("--version", 12, False), ("--version", 12, True)]
+    else:
+        assert calls == [("--version", 12, False), ("--list-devices", 45, False)]
 
 
 @pytest.mark.parametrize(("arch", "cpu"), [("arm64", "aarch64"), ("amd64", "x86_64")])
@@ -140,7 +246,12 @@ def test_mac_packaging(tmp_path, monkeypatch):
         "libggml-rpc.dylib": "libggml-rpc.1.dylib",
         "libggml-rpc.1.dylib": "libggml-rpc.1.3.0.dylib",
     }
-    skip = {"llama-cli", "ggml-rpc-server", "libllama-cli-impl.dylib", "libllama-quantize-impl.dylib"}
+    skip = {
+        "llama-cli",
+        "ggml-rpc-server",
+        "libllama-cli-impl.dylib",
+        "libllama-quantize-impl.dylib",
+    }
     archive = tmp_path / "metal.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         for name in keep | skip:
@@ -335,6 +446,8 @@ def processes(monkeypatch):
     class Child:
         def __init__(self, args, **options):
             self.args = args
+            self.env = options["env"]
+            self.stderr = options["stderr"]
             self.pid = 1000 + len(children)
             self.stopped = False
             children.append(self)
@@ -708,7 +821,8 @@ def test_compact_a1(raw, source, suffix):
 
 
 @pytest.mark.parametrize(
-    "raw,target,suffix", [("解析", "中文", None), ("勉強（中文）", "auto", "中文"), ("勉強", "ZH-CN", None)]
+    "raw,target,suffix",
+    [("解析", "中文", None), ("勉強（中文）", "auto", "中文"), ("勉強", "ZH-CN", None)],
 )
 def test_compact_kanji_with_chinese_target(raw, target, suffix):
     word = compact("word", raw, target=target, suffix=suffix)
@@ -797,6 +911,41 @@ def _snapshot(provider, **options):
     )
 
 
+async def test_unloaded_driver_warning(processes, paths, monkeypatch):
+    info = hardware.RuntimeInfo(Path("llama-server"), "cuda", "b123", [], "驱动版本不匹配")
+    monkeypatch.setattr(hardware, "probe_runtime", lambda paths: info)
+    status = await RuntimeManager(paths).status()
+    assert status.status == "unloaded" and status.error_message == info.driver_warning
+
+
+@pytest.mark.parametrize("startup", [True, False])
+async def test_driver_crash(processes, provider, paths, monkeypatch, startup):
+    runtime = RuntimeManager(paths)
+    snapshot = _snapshot(provider, device_mode="gpu")
+    signature = "DXGI_ERROR_DEVICE_RESET"
+
+    async def ready(self, endpoint):
+        self._stderr.write(b"x" * 5000 + b"\xffprivate/token " + signature.encode())
+        if startup:
+            raise OSError("startup failed")
+
+    monkeypatch.setattr(RuntimeManager, "_wait_ready", ready)
+    if startup:
+        with pytest.raises(AppError):
+            await runtime.load(snapshot)
+        assert runtime._refresh_at == 0
+    else:
+        await runtime.load(snapshot)
+        processes[0].kill()
+    status = await runtime.status()
+    assert status.status == "error"
+    assert status.error_message == hardware.classify_gpu_driver_error(signature)
+    assert runtime._stderr is None and processes[0].stderr.closed
+    if not startup:
+        assert runtime._refresh_at == 0
+    await runtime.close()
+
+
 async def test_fallback_session_conflict_and_idle_unload(processes, provider, paths, monkeypatch):
     runtime = RuntimeManager(paths)
     initial = _snapshot(provider)
@@ -809,6 +958,8 @@ async def test_fallback_session_conflict_and_idle_unload(processes, provider, pa
     expire = runtime._expire
     monkeypatch.setattr(runtime, "_expire", lambda seconds: expire(0))
     async with runtime.session(initial):
+        assert runtime._refresh_at == 0 and processes[0].stderr.closed
+        assert all(processes[1].env[key] == "" for key in _CPU_MASKS)
         assert processes[0].stopped and not processes[1].stopped
         assert (await runtime.status()).active_backend == "cpu"
         async with runtime.session(initial):
