@@ -5,7 +5,7 @@ set -euo pipefail
 # Usage: ./packaging/macos/build_dmg.sh [VERSION] [arm64|x64]
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-0.1.0-beta1}"
+VERSION="${1:-0.1.0-beta2}"
 HOST_ARCH="$(uname -m)"
 if [[ -n "${2:-}" ]]; then
   ARCH_LABEL="$2"

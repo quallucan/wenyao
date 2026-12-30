@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0--beta1-blue" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.1.0--beta2-blue" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-informational" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
 </p>
@@ -40,20 +40,20 @@
 
 ---
 
-## 下载与安装（`0.1.0-beta1`）
+## 下载与安装（`0.1.0-beta2`）
 
 当前公测版本覆盖 **Windows / Linux / macOS** 三大桌面平台，共提供 8 种发行形态（可在 GitHub Releases 下载并核对 `SHA256SUMS.txt`）：**便携版（ZIP / AppImage）与 macOS Intel 版主打轻量、不内置本地推理引擎**；**Windows / Linux 安装版与 macOS Apple Silicon 版内置 `llama.cpp` 本地推理**：
 
 | 平台 | 版本形态 | 发行包 | 适用设备与安装方式 |
 | --- | --- | --- | --- |
-| **Windows x64** | **轻量便携版**（不含本地推理） | `Wenyao-0.1.0-beta1-win64-portable.zip` | 体积轻量，适合使用云端 API 或外部本地服务的用户；解压至任意可写目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
-| **Windows x64** | **标准安装版**（CPU + Vulkan 本地推理） | `Wenyao-0.1.0-beta1-win64-setup.exe` | 内置 `llama.cpp`（CPU + Vulkan），适合无独显、Intel/AMD 显卡或轻薄本；双击安装向导即可（支持原地升级） |
-| **Windows x64** | **CUDA 安装版**（CPU + CUDA 12.4 本地推理） | `Wenyao-0.1.0-beta1-win64-cuda-setup.exe` | 内置 `llama.cpp` + CUDA 12.4 运行库，推荐拥有 NVIDIA 独显且希望本地运行 GGUF 模型的用户（可与标准版无缝覆盖升级） |
-| **macOS Apple Silicon** | **安装版**（CPU + Metal 本地推理） | `Wenyao-0.1.0-beta1-macos-arm64.dmg` | 适用 M1/M2/M3/M4 芯片 Mac，内置 Apple Metal 加速 `llama.cpp`；打开 `.dmg` 将 `Wenyao.app` 拖入「应用程序」即可 |
-| **macOS Intel** | **轻量安装版**（不含本地推理） | `Wenyao-0.1.0-beta1-macos-x64.dmg` | 适用 Intel 芯片 Mac，��量打包不含内置本地推理引擎，完整支持云端 API 与外部本地服务；拖入「应用程序」即可 |
-| **Linux x64** | **轻量通用便携版**（不含本地推理） | `Wenyao-0.1.0-beta1-x86_64.AppImage` | 体积轻量、免安装；执行 `chmod +x Wenyao-0.1.0-beta1-x86_64.AppImage && ./Wenyao-0.1.0-beta1-x86_64.AppImage` |
-| **Debian / Ubuntu x64** | **标准安装版**（CPU + Vulkan 本地推理） | `wenyao_0.1.0-beta1_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-beta1_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
-| **Debian / Ubuntu x64** | **CUDA 安装版**（CPU + CUDA 12.8 本地推理） | `wenyao-cuda_0.1.0-beta1_amd64.deb` | 适用 NVIDIA Linux 显卡用户；执行 `sudo apt install ./wenyao-cuda_0.1.0-beta1_amd64.deb`（声明 `Provides/Replaces: wenyao`，可自动替换标准版） |
+| **Windows x64** | **轻量便携版**（不含本地推理） | `Wenyao-0.1.0-beta2-win64-portable.zip` | 体积轻量，适合使用云端 API 或外部本地服务的用户；解压至任意可写目录，双击 `ai_translator.exe` 即可运行（含 `portable.flag`，数据保存在同级 `data/` 目录） |
+| **Windows x64** | **标准安装版**（CPU + Vulkan 本地推理） | `Wenyao-0.1.0-beta2-win64-setup.exe` | 内置 `llama.cpp`（CPU + Vulkan），适合无独显、Intel/AMD 显卡或轻薄本；双击安装向导即可（支持原地升级） |
+| **Windows x64** | **CUDA 安装版**（CPU + CUDA 12.4 本地推理） | `Wenyao-0.1.0-beta2-win64-cuda-setup.exe` | 内置 `llama.cpp` + CUDA 12.4 运行库，推荐拥有 NVIDIA 独显且希望本地运行 GGUF 模型的用户（可与标准版无缝覆盖升级） |
+| **macOS Apple Silicon** | **安装版**（CPU + Metal 本地推理） | `Wenyao-0.1.0-beta2-macos-arm64.dmg` | 适用 M1/M2/M3/M4 芯片 Mac，内置 Apple Metal 加速 `llama.cpp`；打开 `.dmg` 将 `Wenyao.app` 拖入「应用程序」即可 |
+| **macOS Intel** | **轻量安装版**（不含本地推理） | `Wenyao-0.1.0-beta2-macos-x64.dmg` | 适用 Intel 芯片 Mac，轻量打包不含内置本地推理引擎，完整支持云端 API 与外部本地服务；拖入「应用程序」即可 |
+| **Linux x64** | **轻量通用便携版**（不含本地推理） | `Wenyao-0.1.0-beta2-x86_64.AppImage` | 体积轻量、免安装；执行 `chmod +x Wenyao-0.1.0-beta2-x86_64.AppImage && ./Wenyao-0.1.0-beta2-x86_64.AppImage` |
+| **Debian / Ubuntu x64** | **标准安装版**（CPU + Vulkan 本地推理） | `wenyao_0.1.0-beta2_amd64.deb` | 执行 `sudo apt install ./wenyao_0.1.0-beta2_amd64.deb`，完成后从应用菜单启动「文鳐」或运行 `wenyao` |
+| **Debian / Ubuntu x64** | **CUDA 安装版**（CPU + CUDA 12.8 本地推理） | `wenyao-cuda_0.1.0-beta2_amd64.deb` | 适用 NVIDIA Linux 显卡用户；执行 `sudo apt install ./wenyao-cuda_0.1.0-beta2_amd64.deb`（声明 `Provides/Replaces: wenyao`，可自动替换标准版） |
 
 > **安全与首次启动说明**：API Key 始终托管于操作系统凭据库（Windows 凭据管理器 / Linux Secret Service / macOS 钥匙串），切换设备时需重新输入。本地 `.gguf` 模型文件由用户自行存放在本机任意目录，不会随配置导出或上传。macOS 社区公测包暂未经过 Apple 公证，首次打开如遇 Gatekeeper 提示，执行 `xattr -cr /Applications/Wenyao.app` 即可正常启动。
 
@@ -166,17 +166,17 @@ uv run python packaging/build_sidecar.py --llama-variant standard
 
 # 2a. Windows：构建 Flutter Release + 轻量便携版 ZIP + 标准/CUDA 安装版 Setup EXE（需 Inno Setup 6）
 cd ../frontend && flutter build windows --release
-cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-beta1 --edition all
+cd .. && backend/.venv/Scripts/python.exe packaging/windows/build_windows.py --version 0.1.0-beta2 --edition all
 
 # 2b. Linux：构建 Flutter Release + 标准/CUDA 安装版 .deb + 轻量便携版 AppImage
 cd ../frontend && flutter build linux --release
 cd ..
-./packaging/linux/build_deb.sh 0.1.0-beta1 all
-./packaging/linux/build_appimage.sh 0.1.0-beta1
+./packaging/linux/build_deb.sh 0.1.0-beta2 all
+./packaging/linux/build_appimage.sh 0.1.0-beta2
 
 # 2c. macOS：构建 Flutter Release + .dmg（Apple Silicon 自动内置 Metal 版 llama.cpp；Intel 为轻量版）
 cd ../frontend && flutter build macos --release
-cd .. && ./packaging/macos/build_dmg.sh 0.1.0-beta1
+cd .. && ./packaging/macos/build_dmg.sh 0.1.0-beta2
 ```
 
 ---

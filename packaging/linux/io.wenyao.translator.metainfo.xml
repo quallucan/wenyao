@@ -18,6 +18,11 @@
     <binary>wenyao</binary>
   </provides>
   <releases>
+    <release version="0.1.0-beta2" date="2026-12-31">
+      <description>
+        <p>Beta 2 release (0.1.0-beta2): adds cross-platform GPU driver resilience across Linux (automatic NVIDIA kernel/userspace mismatch detection, isolated GL probe, Mesa libglvnd software fallback, and first-frame watchdog), Windows (LowPowerPreference hybrid-GPU isolation, D3D11 probe/retry, display/wake redraw), macOS (automatic graphics switching and display/wake redraw), and llama.cpp CPU fallback isolation.</p>
+      </description>
+    </release>
     <release version="0.1.0-beta1" date="2026-12-26">
       <description>
         <p>Beta 1 release (0.1.0-beta1): adds macOS Apple Silicon (with Metal-accelerated llama.cpp local GGUF engine) and macOS Intel (lightweight .dmg without local inference) support, native macOS Keychain, system proxy, Command shortcuts, and offline Typst PDF export across Windows, Linux, and macOS.</p>
