@@ -6,22 +6,45 @@
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
+#include "graphics_guard.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  gboolean first_frame_received;
+  guint first_frame_watchdog_id;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  self->first_frame_received = TRUE;
+  if (self->first_frame_watchdog_id != 0) {
+    g_source_remove(self->first_frame_watchdog_id);
+    self->first_frame_watchdog_id = 0;
+  }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+static gboolean first_frame_watchdog_cb(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->first_frame_watchdog_id = 0;
+  if (self->first_frame_received || !wenyao::ShouldArmFirstFrameWatchdog()) {
+    return G_SOURCE_REMOVE;
+  }
+  wenyao::RestartWithLinuxSoftwareRendering("first_frame_timeout");
+  return G_SOURCE_REMOVE;
 }
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  if (self->first_frame_watchdog_id == 0 &&
+      wenyao::ShouldArmFirstFrameWatchdog()) {
+    self->first_frame_watchdog_id =
+        g_timeout_add_seconds(6, first_frame_watchdog_cb, self);
+  }
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -131,6 +154,10 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  if (self->first_frame_watchdog_id != 0) {
+    g_source_remove(self->first_frame_watchdog_id);
+    self->first_frame_watchdog_id = 0;
+  }
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
@@ -144,7 +171,10 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->first_frame_received = FALSE;
+  self->first_frame_watchdog_id = 0;
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems

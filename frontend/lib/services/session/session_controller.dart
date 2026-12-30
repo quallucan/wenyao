@@ -5,6 +5,7 @@ import 'package:ai_translator/core/contracts/contracts.dart';
 import 'package:ai_translator/core/network/api_client.dart';
 import 'package:ai_translator/core/network/request_context.dart';
 import 'package:ai_translator/core/privacy/client_log_sink.dart';
+import 'package:ai_translator/platform/graphics/renderer_fallback_notice.dart';
 import 'package:ai_translator/platform/paths/platform_paths.dart';
 import 'package:ai_translator/platform/process/sidecar_process.dart';
 import 'package:ai_translator/platform/secrets/client_secret_store.dart';
@@ -111,12 +112,14 @@ final class SessionDependencies {
     required this.supervisorFactory,
     required this.clientFactory,
     this.sidecarBinaryResolver = SidecarBinaryResolver.resolve,
+    this.environment = const {},
   });
   final ClientBootstrapStore bootstrapStore;
   final ClientSecretStore secretStore;
   final SupervisorFactory supervisorFactory;
   final ApiClientFactory clientFactory;
   final SidecarBinary Function() sidecarBinaryResolver;
+  final Map<String, String> environment;
 
   static SessionDependencies production({Map<String, String>? environment}) {
     final env = environment ?? Platform.environment;
@@ -138,6 +141,7 @@ final class SessionDependencies {
       clientFactory: ApiClient.new,
       sidecarBinaryResolver: () =>
           SidecarBinaryResolver.resolve(environment: env),
+      environment: env,
     );
   }
 }
@@ -295,6 +299,7 @@ class SessionController extends Notifier<SessionState> {
         health.status == 'degraded' &&
         health.db == 'ok' &&
         !health.typstAvailable;
+    final rendererNotice = rendererFallbackNotice(_dependencies.environment);
     state = SessionState(
       status: degraded ? SessionStatus.degraded : SessionStatus.ready,
       client: client,
@@ -304,7 +309,10 @@ class SessionController extends Notifier<SessionState> {
       providers: providers,
       supervisor: supervisor,
       trustDomainKey: trustDomain,
-      notices: [if (degraded) 'Typst 不可用：PDF 导出已禁用，Markdown 导出仍可使用。'],
+      notices: [
+        if (rendererNotice != null) rendererNotice,
+        if (degraded) 'Typst 不可用：PDF 导出已禁用，Markdown 导出仍可使用。',
+      ],
       lastRoutes: state.lastRoutes,
       modelDisplayNames: state.modelDisplayNames,
       thinkingEnabled: state.thinkingEnabled,

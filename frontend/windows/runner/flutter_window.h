@@ -23,11 +23,21 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  static constexpr UINT_PTR kFirstFrameTimerId = 1;
+  static constexpr UINT kFirstFrameTimerIntervalMs = 2000;
+
+  void StopFirstFrameTimer();
+  void RequestFrameRedraw(HWND hwnd);
+
   // The project to run.
   flutter::DartProject project_;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  bool first_frame_received_ = false;
+  bool first_frame_timer_active_ = false;
+  HWND first_frame_timer_window_ = nullptr;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
