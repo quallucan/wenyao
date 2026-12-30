@@ -27,9 +27,19 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  first_frame_received_ = false;
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    first_frame_received_ = true;
+    StopFirstFrameTimer();
+    Show();
   });
+  if (!first_frame_received_) {
+    first_frame_timer_window_ = GetHandle();
+    first_frame_timer_active_ =
+        ::SetTimer(first_frame_timer_window_, kFirstFrameTimerId,
+                   kFirstFrameTimerIntervalMs, nullptr) != 0;
+    if (!first_frame_timer_active_) first_frame_timer_window_ = nullptr;
+  }
 
   // Flutter can complete the first frame before the "show window" callback is
   // registered. The following call ensures a frame is pending to ensure the
@@ -40,6 +50,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  StopFirstFrameTimer();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -63,9 +74,43 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
+      break;
+    case WM_DISPLAYCHANGE:
+      RequestFrameRedraw(hwnd);
+      break;
+    case WM_POWERBROADCAST:
+      if (wparam == PBT_APMRESUMEAUTOMATIC ||
+          wparam == PBT_APMRESUMESUSPEND) {
+        RequestFrameRedraw(hwnd);
+      }
+      break;
+    case WM_TIMER:
+      if (wparam == kFirstFrameTimerId) {
+        if (first_frame_received_) {
+          StopFirstFrameTimer();
+        } else {
+          RequestFrameRedraw(hwnd);
+        }
+        return 0;
+      }
       break;
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+}
+
+void FlutterWindow::StopFirstFrameTimer() {
+  if (first_frame_timer_active_) {
+    ::KillTimer(first_frame_timer_window_, kFirstFrameTimerId);
+  }
+  first_frame_timer_active_ = false;
+  first_frame_timer_window_ = nullptr;
+}
+
+void FlutterWindow::RequestFrameRedraw(HWND hwnd) {
+  if (flutter_controller_) flutter_controller_->ForceRedraw();
+  ::InvalidateRect(hwnd, nullptr, FALSE);
 }
