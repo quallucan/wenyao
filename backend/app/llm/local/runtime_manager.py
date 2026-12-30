@@ -6,6 +6,7 @@ import secrets
 import signal
 import socket
 import subprocess
+import tempfile
 import time
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -113,6 +114,7 @@ class RuntimeManager:
         self._info = None
         self._refresh_at = 0
         self._proc = self._job = self._endpoint = None
+        self._stderr = None
         self._model = self._name = self._gpu = None
         self._state = "unloaded"
         self._error = None
@@ -141,8 +143,10 @@ class RuntimeManager:
         if self._state == "ready" and self._proc.returncode is not None:
             async with self._lock:
                 if self._state == "ready" and self._proc.returncode is not None:
+                    self._refresh_at = 0
+                    warning = self._driver_error()
                     await self._stop()
-                    self._state, self._error = "error", "本地推理进程意外退出"
+                    self._state, self._error = "error", warning or "本地推理进程意外退出"
         recommended = hardware.recommend_device(info.devices)
         model, gpu = self._model, self._gpu
         return LocalRuntimeStatus(
@@ -159,7 +163,7 @@ class RuntimeManager:
             active_backend=(gpu.backend if gpu else "cpu") if model else None,
             active_ctx_size=model.config.ctx_size if model else None,
             pid=self._proc.pid if self._proc else None,
-            error_message=self._error,
+            error_message=self._error or info.driver_warning,
             **memory,
         )
 
@@ -192,11 +196,13 @@ class RuntimeManager:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         endpoint = Endpoint(f"http://127.0.0.1:{port}/v1", secrets.token_hex(32))
+        # Owned for the entire child lifetime, including after _launch returns.
+        self._stderr = tempfile.TemporaryFile()  # noqa: SIM115 - closed by _kill
         self._proc = await asyncio.create_subprocess_exec(
             *_arguments(binary, model, resolved_path, gpu, threads, port, endpoint.api_key),
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            **hardware.process_options(binary),
+            stderr=self._stderr,
+            **hardware.process_options(binary, cpu_only=gpu is None),
         )
         if os.name == "nt":
             import pywintypes
@@ -209,8 +215,20 @@ class RuntimeManager:
         await self._wait_ready(endpoint)
         return endpoint
 
+    def _driver_error(self):
+        if self._stderr is not None:
+            with suppress(OSError):
+                size = self._stderr.seek(0, os.SEEK_END)
+                self._stderr.seek(max(0, size - 4096))
+                tail = self._stderr.read(4096).decode("utf-8", errors="replace")
+                return hardware.classify_gpu_driver_error(tail)
+        return None
+
     async def _kill(self):
         proc, self._proc = self._proc, None
+        if self._stderr is not None:
+            self._stderr.close()
+            self._stderr = None
         if self._job:
             self._job.Close()
             self._job = None
@@ -231,6 +249,9 @@ class RuntimeManager:
                     info.binary, model, resolved_path, gpu, memory["cpu_physical_cores"]
                 )
             except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                if gpu:
+                    self._refresh_at = 0
+                self._error = self._driver_error() or self._error
                 await self._kill()
                 if self._closed or not gpu or model.config.device_mode != "auto":
                     code = (
@@ -267,9 +288,12 @@ class RuntimeManager:
             await self._stop()
             raise
         except Exception as exc:
+            warning = self._driver_error() or self._error
             await self._stop()
             self._state = "error"
-            self._error = "本地模型加载失败" if info.binary else "未找到可用的 llama.cpp 运行时"
+            self._error = warning or (
+                "本地模型加载失败" if info.binary else "未找到可用的 llama.cpp 运行时"
+            )
             if isinstance(exc, AppError):
                 raise
             raise AppError(E.E_LLM_UPSTREAM_5XX) from None
